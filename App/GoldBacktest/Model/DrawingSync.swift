@@ -85,6 +85,13 @@ extension Drawing {
         drawing.lineStyle = LineStyle(rawValue: (d["style"] as? String) ?? "") ?? .solid
         drawing.locked = (d["locked"] as? Bool) ?? false
         drawing.riskReward = rr
+        if tool == .rectangle {
+            drawing.mid = (d["mid"] as? Bool) ?? false
+            if let hex = d["midColor"] as? String, let color = RGBAColor(hex: hex) { drawing.midColor = color }
+            drawing.midStyle = LineStyle(rawValue: (d["midStyle"] as? String) ?? "") ?? .dashed
+            // The website draws no outline only when the box is filled (always so in the app).
+            drawing.noBorder = ((d["noBorder"] as? Bool) ?? false) && ((d["fill"] as? Bool) ?? true)
+        }
         return (drawing, webID)
     }
 
@@ -109,6 +116,13 @@ extension Drawing {
         d["text"] = text
         d["locked"] = locked
         d["rr"] = riskReward
+        if tool == .rectangle {
+            d["mid"] = mid
+            d["midColor"] = midColor?.hex ?? "#787b86"
+            d["midStyle"] = midStyle.rawValue
+            d["noBorder"] = noBorder
+            if noBorder { d["fill"] = true }
+        }
         return d
     }
 

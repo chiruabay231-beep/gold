@@ -184,6 +184,20 @@ struct DrawingActionsBar: View {
                         }
                         .accessibilityLabel("Vào lệnh demo")
                     }
+                    if drawing.tool == .rectangle {
+                        // The line at half the box's height (50 %), on / off.
+                        Button {
+                            var d = drawing
+                            d.mid.toggle()
+                            onChange(d)
+                        } label: {
+                            item {
+                                Text("50%").font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(drawing.mid ? .accentColor : theme.primaryText)
+                            }
+                        }
+                        .accessibilityLabel("Đường 50% ở giữa")
+                    }
                     Button(action: onEditText) { item { Image(systemName: "textformat") } }
                     Button {
                         var d = drawing
@@ -424,6 +438,21 @@ struct DrawingSettingsView: View {
                         }
                     }
                     Toggle("Khoá (không cho kéo)", isOn: $drawing.locked)
+                }
+
+                if drawing.tool == .rectangle {
+                    Section("Hình chữ nhật") {
+                        Toggle("Đường 50% ở giữa", isOn: $drawing.mid)
+                        if drawing.mid {
+                            ColorPicker("Màu đường 50%", selection: Binding(get: { drawing.midLineColor },
+                                                                          set: { drawing.midColor = RGBAColor($0) }),
+                                        supportsOpacity: true)
+                            Picker("Nét đường 50%", selection: $drawing.midStyle) {
+                                ForEach(LineStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                            }
+                        }
+                        Toggle("Bỏ viền — chỉ để hình nền (vùng)", isOn: $drawing.noBorder)
+                    }
                 }
 
                 Section("Văn bản") {

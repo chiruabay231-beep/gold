@@ -1336,7 +1336,15 @@ struct CandleChart: View {
             let rect = CGRect(x: min(p0.x, points[1].x), y: min(p0.y, points[1].y),
                               width: abs(points[1].x - p0.x), height: abs(points[1].y - p0.y))
             context.fill(Path(rect), with: .color(color.opacity(0.15)))
-            context.stroke(Path(rect), with: .color(color), style: stroke)
+            // "Bỏ viền": the fill only, a zone.
+            if !d.noBorder { context.stroke(Path(rect), with: .color(color), style: stroke) }
+            if d.mid {
+                var half = Path()
+                half.move(to: CGPoint(x: rect.minX, y: rect.midY))
+                half.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+                context.stroke(half, with: .color(d.midLineColor),
+                               style: StrokeStyle(lineWidth: max(1, CGFloat(d.lineWidth) * 0.8), dash: d.midStyle.dash))
+            }
         case .fibRetracement, .fibExtension:
             drawFib(d, points: points, in: &context, s: s, layout: layout, decimals: decimals, color: color)
         case .priceRange:
@@ -1456,10 +1464,13 @@ struct CandleChart: View {
             drawText(of: d, points: points, in: &context, layout: layout, color: color)
         }
         if selected {
-            for p in handlePoints(of: d, s: s) {
+            for (i, p) in handlePoints(of: d, s: s).enumerated() {
                 let handle = CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12)
-                context.fill(Path(ellipseIn: handle), with: .color(theme.background))
-                context.stroke(Path(ellipseIn: handle), with: .color(color), lineWidth: 2)
+                // A rectangle's sides (one price or one time each) as squares, its corners round, as on the website.
+                let shape = d.tool == .rectangle && i >= 4 ? Path(roundedRect: handle.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 2)
+                                                           : Path(ellipseIn: handle)
+                context.fill(shape, with: .color(theme.background))
+                context.stroke(shape, with: .color(color), lineWidth: 2)
             }
         }
     }
@@ -1667,6 +1678,13 @@ struct CandleChart: View {
         var points = d.points.map { CGPoint(x: s.x(index(for: $0.time)), y: s.y($0.price)) }
         if let levels = d.positionLevels, points.count > 1 {
             points.append(CGPoint(x: points[1].x, y: s.y(levels.target)))
+        }
+        // A rectangle: its other two corners, then the middle of each side (left, right, top, bottom by its points).
+        if d.tool == .rectangle, points.count > 1 {
+            let a = points[0], b = points[1]
+            let mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2
+            points += [CGPoint(x: a.x, y: b.y), CGPoint(x: b.x, y: a.y),
+                       CGPoint(x: a.x, y: my), CGPoint(x: b.x, y: my), CGPoint(x: mx, y: a.y), CGPoint(x: mx, y: b.y)]
         }
         return points
     }
@@ -2247,6 +2265,18 @@ struct CandleChart: View {
                 let risk = abs(levels.entry - levels.stop)
                 let reward = isLong ? point.price - levels.entry : levels.entry - point.price
                 if risk > 0 { moved.riskReward = min(max((reward / risk * 10).rounded() / 10, 0.1), 50) }
+            }
+            return moved
+        }
+        if d.tool == .rectangle, moved.points.count > 1, handle >= 2 {
+            // The other corners move one time and one price; a side's middle moves its side only.
+            switch handle {
+            case 2: moved.points[0].time = point.time; moved.points[1].price = point.price
+            case 3: moved.points[1].time = point.time; moved.points[0].price = point.price
+            case 4: moved.points[0].time = point.time
+            case 5: moved.points[1].time = point.time
+            case 6: moved.points[0].price = point.price
+            default: moved.points[1].price = point.price
             }
             return moved
         }
