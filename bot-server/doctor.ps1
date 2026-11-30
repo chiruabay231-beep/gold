@@ -13,6 +13,9 @@
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/chiruabay231-beep/gold/claude/ios-backtest-custom-indicators-jptyoz/bot-server/doctor.ps1))) -Tailscale
 
 param([switch]$Fix, [switch]$Cloudflare, [switch]$Tailscale, [switch]$ResetDns, [string]$Dir = "C:\GoldBot")
+# Run with "| iex" this shares the window's settings: errors silenced below are shown again once it is done.
+$doctorEAP = $ErrorActionPreference
+try {
 if ($Cloudflare -or $Tailscale) { $Fix = $true }
 if ($ResetDns) {
     # Windows' DNS back to automatic (what the network gives), as before 1.1.1.1 / 8.8.8.8 were set.
@@ -224,3 +227,4 @@ if ($domain) {
         if ($r.Content -match "gold-bot") { Ok "Từ Internet đã vào được: mở lại web / app" }
     } catch { Bad "Đường hầm chưa lên: chờ thêm 1–2 phút rồi chạy lại lệnh kiểm tra (không có -Fix)" }
 }
+} finally { $ErrorActionPreference = $doctorEAP }
