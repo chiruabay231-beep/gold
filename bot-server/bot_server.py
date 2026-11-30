@@ -34,7 +34,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "9.9"
+VERSION = "10.0"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -2458,6 +2458,9 @@ class Tunnel:
                 continue
             fails = 0
             self.server.log("🌐 Địa chỉ máy chủ không vào được từ Internet 3 phút liền: khởi động lại đường hầm")
+            if str(self.server.config.get("tunnel_mode") or "") == "tailscale":
+                self.kick = True  # the funnel applied again (no process of ours to restart)
+                continue
             proc = self.process
             try:
                 if proc is not None and proc.poll() is None:
@@ -2569,11 +2572,70 @@ class Tunnel:
                 self.server.log(f"🌐 Đường hầm ngrok không chạy được ({failures} lần) — xem {own('tunnel.log')}")
             time.sleep(min(300, 15 * max(1, failures) ** 2))
 
+    def _tailscale_bin(self):
+        configured = self.server.config.get("tailscale")
+        if configured:
+            return configured
+        for path in (r"C:\Program Files\Tailscale\tailscale.exe", r"C:\Program Files (x86)\Tailscale\tailscale.exe"):
+            if os.path.exists(path):
+                return path
+        return "tailscale"
+
+    def _tailscale(self, port):
+        """Tailscale Funnel (config "tunnel_mode": "tailscale", set up by doctor.ps1 -Tailscale): the fixed address
+        https://<machine>.<tailnet>.ts.net, served by the Tailscale service itself — it starts with Windows (before
+        anyone logs in) and keeps the funnel across restarts, with no limit on how often it starts (Cloudflare's
+        quick tunnel answers 429 after a few restarts). The funnel is (re)applied at start and whenever the address
+        stops answering from outside; the address is posted to the relay as Cloudflare's was."""
+        ts = self._tailscale_bin()
+        self.kick, failures, applied = False, 0, False
+        while True:
+            try:
+                r = subprocess.run([ts, "status", "--json"], capture_output=True, text=True, timeout=30, creationflags=NO_WINDOW)
+                st = json.loads(r.stdout or "{}")
+                state = st.get("BackendState") or ""
+                dns = ((st.get("Self") or {}).get("DNSName") or "").rstrip(".")
+                if state != "Running" or not dns:
+                    raise RuntimeError(f"Tailscale chưa chạy hoặc chưa đăng nhập ({state or 'không đọc được'}): chạy doctor.ps1 -Tailscale")
+                if not applied or self.kick:
+                    self.kick = False
+                    # Idempotent: the funnel from the public port 443 to this server.
+                    f = subprocess.run([ts, "funnel", "--bg", str(port)], capture_output=True, text=True, timeout=90,
+                                       creationflags=NO_WINDOW)
+                    out = ((f.stdout or "") + (f.stderr or "")).strip()
+                    if f.returncode != 0:
+                        raise RuntimeError("tailscale funnel: " + (out[-300:] or f"mã {f.returncode}"))
+                    applied = True
+                url = "https://" + dns
+                if self.url != url:
+                    self.url, self.error = url, ""
+                    self.server.on_tunnel(url)
+                failures = 0
+            except FileNotFoundError:
+                self.error = "Không tìm thấy Tailscale (chạy doctor.ps1 -Tailscale để cài)"
+                self.server.log("🌐 " + self.error + ": dùng tạm đường hầm Cloudflare")
+                return self._cloudflare(port)
+            except Exception as e:
+                failures += 1
+                self.error = str(e)[:300]
+                if failures in (1, 5, 30):
+                    self.server.log(f"🌐 Đường hầm Tailscale: {self.error}")
+            # Every minute: the service's state (it reconnects by itself after the network drops).
+            for _ in range(12 if not failures else 6):
+                time.sleep(5)
+                if self.kick:
+                    break
+
     def _run(self):
         port = int(self.server.config.get("port", 8787))
+        if str(self.server.config.get("tunnel_mode") or "") == "tailscale":
+            return self._tailscale(port)
         self._adopt()
         if str(self.server.config.get("ngrok_token") or "").strip():
             return self._ngrok(port)
+        return self._cloudflare(port)
+
+    def _cloudflare(self, port):
         failures = 0
         while True:
             # HTTP/2 over TCP 443 by default: QUIC (UDP) often fails behind a virtual machine's network (VMware,

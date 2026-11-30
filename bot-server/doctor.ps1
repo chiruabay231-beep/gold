@@ -8,9 +8,12 @@
 # Leave ngrok for Cloudflare's free tunnel (no data limit; the address changes on each start, the website and the
 # app find it by the server's password), then restart:
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/chiruabay231-beep/gold/claude/ios-backtest-custom-indicators-jptyoz/bot-server/doctor.ps1))) -Cloudflare
+# Tailscale Funnel instead (a fixed address https://<máy>.<mạng>.ts.net, no limit on restarts; installs Tailscale, asks
+# to sign in once in the browser and to enable Funnel once), PowerShell "Run as Administrator":
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/chiruabay231-beep/gold/claude/ios-backtest-custom-indicators-jptyoz/bot-server/doctor.ps1))) -Tailscale
 
-param([switch]$Fix, [switch]$Cloudflare, [switch]$ResetDns, [string]$Dir = "C:\GoldBot")
-if ($Cloudflare) { $Fix = $true }
+param([switch]$Fix, [switch]$Cloudflare, [switch]$Tailscale, [switch]$ResetDns, [string]$Dir = "C:\GoldBot")
+if ($Cloudflare -or $Tailscale) { $Fix = $true }
 if ($ResetDns) {
     # Windows' DNS back to automatic (what the network gives), as before 1.1.1.1 / 8.8.8.8 were set.
     Get-NetAdapter | Where-Object { $_.Status -eq "Up" } | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses }
@@ -48,8 +51,16 @@ try {
 
 # 3. Internet, the tunnel's process and its address from outside.
 if (Test-NetConnection "ngrok.com" -Port 443 -InformationLevel Quiet) { Ok "Có Internet" } else { Bad "Không ra được Internet (mạng của máy ảo / Mac)"; $problems += "net" }
-$tunnel = Get-Process ngrok, cloudflared
-if ($tunnel) { Ok "Đường hầm đang chạy ($($tunnel.ProcessName -join ', '))" } else { Bad "Đường hầm (ngrok / cloudflared) KHÔNG chạy"; $problems += "tunnel" }
+$tsExe = "C:\Program Files\Tailscale\tailscale.exe"
+if ([string]$cfg.tunnel_mode -eq "tailscale") {
+    $svc = Get-Service Tailscale
+    $tsState = if (Test-Path $tsExe) { (& $tsExe status --json 2>$null | ConvertFrom-Json).BackendState } else { "" }
+    if ($svc -and $svc.Status -eq "Running" -and $tsState -eq "Running") { Ok "Đường hầm Tailscale đang chạy" }
+    else { Bad "Đường hầm Tailscale KHÔNG chạy (dịch vụ: $($svc.Status), trạng thái: $tsState)"; $problems += "tunnel" }
+} else {
+    $tunnel = Get-Process ngrok, cloudflared
+    if ($tunnel) { Ok "Đường hầm đang chạy ($($tunnel.ProcessName -join ', '))" } else { Bad "Đường hầm (ngrok / cloudflared) KHÔNG chạy"; $problems += "tunnel" }
+}
 # The public address: ngrok's fixed domain, else the one the server got (Cloudflare's changes on each start).
 $public = if ($domain) { "https://$domain" } else { (Get-Content (Join-Path $Dir "tunnel.txt") -ErrorAction SilentlyContinue | Select-Object -First 1) }
 if ($public) {
@@ -103,8 +114,50 @@ if ($Cloudflare) {
     Ok "Chuyển sang đường hầm Cloudflare (miễn phí, không giới hạn dung lượng)"
     # The machine's DNS is left as it is: the server names Cloudflare's edge itself when that DNS cannot.
     $c2 = Get-Content $path -Raw | ConvertFrom-Json
+    $c2.PSObject.Properties.Remove("tunnel_mode")  # back from Tailscale
     $c2 | Add-Member -NotePropertyName tunnel_edge -NotePropertyValue $true -Force
     $c2 | ConvertTo-Json -Depth 8 | Set-Content $path -Encoding UTF8
+}
+
+if ($Tailscale) {
+    Write-Host ""
+    Write-Host "==================== TAILSCALE FUNNEL ====================" -ForegroundColor Cyan
+    if (-not (Test-Path $tsExe)) {
+        Write-Host "==> Cài Tailscale (vài phút)…" -ForegroundColor Yellow
+        winget install --id Tailscale.Tailscale -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
+        if (-not (Test-Path $tsExe)) {
+            # No winget: Tailscale's own installer for this Windows (ARM on a Mac's VMware, else x64).
+            $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }
+            $msi = Join-Path $env:TEMP "tailscale-setup.msi"
+            Invoke-WebRequest "https://pkgs.tailscale.com/stable/tailscale-setup-latest-$arch.msi" -OutFile $msi -UseBasicParsing
+            Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /quiet /norestart" -Wait
+        }
+    }
+    if (-not (Test-Path $tsExe)) { Bad "Chưa cài được Tailscale: tải ở https://tailscale.com/download/windows, cài xong chạy lại lệnh này"; return }
+    Ok "Đã có Tailscale"
+    $st = & $tsExe status --json 2>$null | ConvertFrom-Json
+    if ($st.BackendState -ne "Running") {
+        Write-Host "==> Đăng nhập Tailscale (một lần): mở đường link hiện ra bên dưới trong trình duyệt, đăng nhập bằng tài khoản" -ForegroundColor Yellow
+        Write-Host "    Google / Microsoft / GitHub CỦA BẠN (không gửi link hay mật khẩu cho ai), xong quay lại cửa sổ này." -ForegroundColor Yellow
+        # --unattended: keeps running while no one is logged in to Windows (after a restart / power cut).
+        & $tsExe up --unattended
+        $st = & $tsExe status --json 2>$null | ConvertFrom-Json
+    } else {
+        & $tsExe set --unattended 2>$null | Out-Null
+    }
+    if ($st.BackendState -ne "Running") { Bad "Tailscale chưa đăng nhập xong: chạy lại lệnh này"; return }
+    $tsName = ([string]$st.Self.DNSName).TrimEnd(".")
+    Ok "Tailscale đã đăng nhập: $tsName"
+    Write-Host "==> Bật Funnel (cho web / app vào máy chủ từ Internet). Lần đầu nếu hiện đường link: mở nó, bấm Enable," -ForegroundColor Yellow
+    Write-Host "    rồi quay lại đây (lệnh tự chạy tiếp)." -ForegroundColor Yellow
+    & $tsExe funnel --bg $port
+    if ($LASTEXITCODE -ne 0) { Bad "Chưa bật được Funnel: chạy lại lệnh này"; return }
+    $path = Join-Path $Dir "config.json"
+    $c = Get-Content $path -Raw | ConvertFrom-Json
+    $c | Add-Member -NotePropertyName tunnel_mode -NotePropertyValue "tailscale" -Force
+    $c | ConvertTo-Json -Depth 8 | Set-Content $path -Encoding UTF8
+    $domain = ""
+    Ok "Máy chủ sẽ dùng địa chỉ cố định: https://$tsName"
 }
 
 Write-Host ""
@@ -138,6 +191,22 @@ if ($Cloudflare) {
             if ($r.Content -match "gold-bot") { Ok "Đường hầm Cloudflare chạy: $url — mở lại web / app, đăng nhập bằng mật khẩu máy chủ (tự tìm địa chỉ mới)" }
         } catch { Bad "Có địa chỉ $url nhưng chưa vào được: chờ 1–2 phút rồi mở web / app" }
     } else { Bad "Chưa có địa chỉ Cloudflare sau 90 giây: xem tunnel.log (chạy lệnh kiểm tra)" }
+}
+if ($Tailscale) {
+    # The fixed address: written by the server once it has the funnel; then tried from outside.
+    $url = ""
+    foreach ($i in 1..18) {
+        Start-Sleep -Seconds 5
+        $url = (Get-Content (Join-Path $Dir "tunnel.txt") -ErrorAction SilentlyContinue | Select-Object -First 1)
+        if ($url -and $url -like "*.ts.net*") { break }
+    }
+    if ($url -like "*.ts.net*") {
+        Start-Sleep -Seconds 5
+        try {
+            $r = Invoke-WebRequest -Uri "$url/ping" -TimeoutSec 20 -UseBasicParsing
+            if ($r.Content -match "gold-bot") { Ok "Đường hầm Tailscale chạy: $url — mở lại web / app, đăng nhập bằng mật khẩu máy chủ (tự tìm địa chỉ mới)" }
+        } catch { Bad "Có địa chỉ $url nhưng chưa vào được: chờ 1–2 phút (lần đầu Tailscale cấp chứng chỉ HTTPS) rồi mở web / app" }
+    } else { Bad "Máy chủ chưa nhận địa chỉ Tailscale sau 90 giây: chạy lệnh kiểm tra (không có -Tailscale) và gửi ảnh" }
 }
 if ($domain) {
     Start-Sleep -Seconds 10
