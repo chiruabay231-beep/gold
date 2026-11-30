@@ -38,7 +38,13 @@ if [ "$1" = "--check" ]; then
   pn=$(pmset -g | awk '$1=="powernap"{print $2}')
   [ "$pn" = "1" ] && { echo "❌ Power Nap đang bật (có thể làm máy ảo bị đóng băng)"; ok=1; } || echo "✅ Power Nap tắt"
   user=$(defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser 2>/dev/null || true)
-  [ -n "$user" ] && echo "✅ Tự đăng nhập Mac: $user" || echo "⚠️ Mac chưa tự đăng nhập (Cài đặt hệ thống → Người dùng & Nhóm → Tự động đăng nhập)"
+  [ -n "$user" ] && echo "✅ Tự đăng nhập Mac: $user" || { echo "❌ Mac chưa tự đăng nhập: mất điện xong dừng ở màn hình đăng nhập, máy ảo không tự mở (Cài đặt hệ thống → Người dùng & Nhóm → Tự động đăng nhập)"; ok=1; }
+  # FileVault on: after a power cut the Mac waits at its unlock screen (auto login is not possible).
+  if fdesetup status 2>/dev/null | grep -q "On"; then
+    echo "❌ FileVault đang BẬT: mất điện xong Mac dừng ở màn hình nhập mật khẩu, không tự vào được (Cài đặt hệ thống → Quyền riêng tư & Bảo mật → FileVault → Tắt)"; ok=1
+  else
+    echo "✅ FileVault tắt (Mac tự đăng nhập được sau khi mất điện)"
+  fi
   if pmset -g batt 2>/dev/null | grep -q "InternalBattery"; then
     pmset -g batt | grep -q "AC Power" && echo "✅ MacBook đang cắm sạc" || { echo "❌ MacBook đang chạy PIN: cắm sạc (chạy pin vẫn có thể ngủ)"; ok=1; }
     echo "⚠️ MacBook: GẬP NẮP là ngủ (trừ khi cắm màn hình ngoài) — để mở nắp"
