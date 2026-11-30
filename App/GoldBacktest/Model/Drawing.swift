@@ -387,6 +387,8 @@ struct DrawingStyle: Codable, Hashable {
     /// Rectangles: the half-height line and no outline, kept for the next one.
     var mid: Bool?
     var noBorder: Bool?
+    var midColor: RGBAColor?
+    var midStyle: LineStyle?
 }
 
 extension Drawing {
@@ -399,7 +401,8 @@ extension Drawing {
     var style: DrawingStyle {
         get { DrawingStyle(colorIndex: colorIndex, customColor: customColor, lineWidth: lineWidth, lineStyle: lineStyle,
                            riskReward: riskReward, textAlign: textAlign, fib: fib,
-                           mid: tool == .rectangle ? mid : nil, noBorder: tool == .rectangle ? noBorder : nil) }
+                           mid: tool == .rectangle ? mid : nil, noBorder: tool == .rectangle ? noBorder : nil,
+                           midColor: tool == .rectangle ? midColor : nil, midStyle: tool == .rectangle ? midStyle : nil) }
         set {
             colorIndex = newValue.colorIndex
             customColor = newValue.customColor
@@ -412,6 +415,8 @@ extension Drawing {
             if tool == .rectangle {
                 if let m = newValue.mid { mid = m }
                 if let n = newValue.noBorder { noBorder = n }
+                if let c = newValue.midColor { midColor = c }
+                if let m = newValue.midStyle { midStyle = m }
             }
         }
     }

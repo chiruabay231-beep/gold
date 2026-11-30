@@ -301,7 +301,8 @@
           labelSide: tool === "fibExtension" ? "right" : "left", fontSize: 11, trend: true, extendLeft: false, extendRight: false,
         };
       }
-      const saved = own ? this.styles[tool] : null;
+      // Read again each time: another chart (the second symbol's, a pane, the bot's) may have set it since.
+      const saved = own ? this.loadStyles()[tool] : null;
       const out = saved ? Object.assign(base, JSON.parse(JSON.stringify(saved))) : base;
       // A look remembered before the condensed bold italic text: that text style on top of it.
       if (out.fontV !== 2) { out.bold = true; out.italic = true; out.fontV = 2; }
@@ -327,6 +328,8 @@
     saveAsDefault(d) {
       const keep = JSON.parse(JSON.stringify(d));
       ["id", "tool", "pts", "text", "locked", "_box"].forEach((k) => delete keep[k]);
+      // Over what is saved now (not this chart's copy from when it opened: another chart's looks are kept).
+      this.loadStyles();
       this.styles[d.tool] = keep;
       try { this.host.store.set("aurum.drawStyles", JSON.stringify(this.styles)); } catch { /* full */ }
     }
@@ -364,6 +367,7 @@
         // The template's label goes on the next drawing only (the look stays for the ones after it).
         this.nextText = this.nextText || {};
         if (style.text) this.nextText[tool] = style.text; else delete this.nextText[tool];
+        this.loadStyles();
         this.styles[tool] = look;
         try { this.host.store.set("aurum.drawStyles", JSON.stringify(this.styles)); } catch { /* full */ }
       }
@@ -387,7 +391,14 @@
       this.remember(d);
     }
 
+    /** Every tool's last look, as saved (one store for all the charts). */
+    loadStyles() {
+      try { this.styles = JSON.parse(this.host.store.get("aurum.drawStyles") || "{}") || {}; } catch { this.styles = {}; }
+      return this.styles;
+    }
+
     resetDefault(tool) {
+      this.loadStyles();
       delete this.styles[tool];
       try { this.host.store.set("aurum.drawStyles", JSON.stringify(this.styles)); } catch { /* full */ }
     }

@@ -1884,6 +1884,8 @@
   function defaultChartStyle() {
     return { theme: "dark", up: "#14b88a", down: "#f0455a", wickUp: "#14b88a", wickDown: "#f0455a", border: true, borderV: 2, borderUp: "#14b88a", borderDown: "#f0455a",
       customBg: false, bg: "#050506", bgType: "theme", bg2: "#2a3550", bgImgOpacity: 35, bgBType: "same", bgB: "#0b1220", bgB2: "#1f2a44", vGrid: true, hGrid: true, grid: "#1a2233", crosshairMagnet: false, seconds: false,
+      // The crosshair's lines ("dấu thập"): own colour and width, the library's grey (#758696) by default.
+      crossColor: "#758696", crossWidth: 1, crossStyle: "dashed",
       askLine: true, bidColor: "#f0455a", askColor: "#2b6bf3", pop: false, popV: 2, tfRing: true, ringColor: "#4068f6" };
   }
   /* Candles that stand out: a colour too close to the background is pushed away from it (lighter on a dark or
@@ -8947,6 +8949,8 @@
           <div class="fp-sec">Lưới</div>
           <div class="fr">${k.chk("vGrid")}<span class="grow">Lưới dọc</span>${k.sw("grid")}</div>
           <div class="fr">${k.chk("hGrid")}<span>Lưới ngang</span></div>
+          <div class="fp-sec">Con trỏ (dấu thập)</div>
+          <div class="fr"><span class="grow">Màu / độ dày / nét</span>${k.sw("crossColor")}${k.selI("crossWidth", [[1, "1px"], [2, "2px"], [3, "3px"], [4, "4px"]])}${k.selI("crossStyle", [["dashed", "– – –"], ["dotted", "· · ·"], ["solid", "——"]])}</div>
           <div class="fr">${k.chk("crosshairMagnet")}<span>Con trỏ bắt vào nến</span></div>
           <div class="fr">${k.chk("tfRing")}<span class="grow">Bấm 1 lần vào chart: hiện vòng chọn khung thời gian</span>${k.sw("ringColor")}</div>
           <div class="fr">${k.chk("seconds")}<span>Hiện giây trên trục thời gian</span></div>
@@ -9122,7 +9126,7 @@
         grid: { vertLines: { color: grid, visible: st.vGrid }, horzLines: { color: grid, visible: st.hGrid } },
         rightPriceScale: { borderColor: light ? "#d6dae1" : "#1e1e23" },
         timeScale: { borderColor: light ? "#d6dae1" : "#1e1e23", secondsVisible: st.seconds || isSecTF(this.interval) },
-        crosshair: { mode: st.crosshairMagnet ? 1 : 0 },
+        crosshair: this.crossOptions(st),
       });
       const look = this.look = candleLook(st, bg);
       if (POP.on !== !!st.pop || POP.bg !== bg) {
@@ -9150,6 +9154,7 @@
           layout: layout2,
           grid: { vertLines: { color: grid, visible: st.vGrid }, horzLines: { color: grid, visible: st.hGrid } },
           rightPriceScale: { borderColor: light ? "#d6dae1" : "#1e1e23" }, timeScale: { borderColor: light ? "#d6dae1" : "#1e1e23" },
+          crosshair: this.crossOptions(st),
         });
         this.series2.applyOptions(candles);
       }
@@ -9158,9 +9163,18 @@
           layout: layoutOf(),
           grid: { vertLines: { color: grid, visible: st.vGrid }, horzLines: { color: grid, visible: st.hGrid } },
           rightPriceScale: { borderColor: light ? "#d6dae1" : "#1e1e23" }, timeScale: { borderColor: light ? "#d6dae1" : "#1e1e23" },
+          crosshair: this.crossOptions(st),
         });
         p.series.applyOptions(candles);
       });
+    },
+
+    /** The crosshair as set in the chart's settings: its colour, width and stroke on both lines, the price / time
+     *  labels in the same colour. */
+    crossOptions(st) {
+      const style = { dashed: 2, dotted: 1, solid: 0 }[st.crossStyle] ?? 2, color = st.crossColor || "#758696";
+      const line = { color, width: Math.max(1, Math.min(4, +st.crossWidth || 1)), style, labelBackgroundColor: color };
+      return { mode: st.crosshairMagnet ? 1 : 0, vertLine: line, horzLine: line };
     },
 
     /* ----- favourite drawing tools: a floating bar on the chart ----- */
