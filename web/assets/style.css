@@ -1365,3 +1365,8 @@ html[data-theme="light"] .fav-bar .fav-sep { background: linear-gradient(180deg,
 html[data-theme="light"] .fav-bar { background: rgba(255, 255, 255, .97); border-color: rgba(20, 30, 50, .12); box-shadow: 0 6px 18px rgba(20, 30, 50, .14); }
 html[data-theme="light"] .fav-bar button.on { color: #9a6a00; background: rgba(242, 193, 78, .2); }
 @media (max-width: 640px) { .fav-bar button { width: 30px; height: 30px; } }
+
+/* The tool icons drawn as Topstep's: thin strokes, hollow anchor rings; the bar a little larger again. */
+.fav-bar button { width: 32px; height: 32px; border-radius: 7px; }
+.fav-bar button svg { width: 21px; height: 21px; stroke-width: 1.25; }
+@media (max-width: 640px) { .fav-bar button { width: 34px; height: 34px; } }
