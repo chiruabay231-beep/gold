@@ -129,8 +129,10 @@ if ($Tailscale) {
             # No winget: Tailscale's own installer for this Windows (ARM on a Mac's VMware, else x64).
             $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }
             $msi = Join-Path $env:TEMP "tailscale-setup.msi"
-            Invoke-WebRequest "https://pkgs.tailscale.com/stable/tailscale-setup-latest-$arch.msi" -OutFile $msi -UseBasicParsing
-            Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /quiet /norestart" -Wait
+            try {
+                Invoke-WebRequest "https://pkgs.tailscale.com/stable/tailscale-setup-latest-$arch.msi" -OutFile $msi -UseBasicParsing -ErrorAction Stop
+                Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /quiet /norestart" -Wait
+            } catch { Bad "Không tải được bộ cài Tailscale: $($_.Exception.Message)" }
         }
     }
     if (-not (Test-Path $tsExe)) { Bad "Chưa cài được Tailscale: tải ở https://tailscale.com/download/windows, cài xong chạy lại lệnh này"; return }
@@ -152,6 +154,13 @@ if ($Tailscale) {
     Write-Host "    rồi quay lại đây (lệnh tự chạy tiếp)." -ForegroundColor Yellow
     & $tsExe funnel --bg $port
     if ($LASTEXITCODE -ne 0) { Bad "Chưa bật được Funnel: chạy lại lệnh này"; return }
+    # The server that knows the Tailscale mode (10.0+), fetched here: the website cannot update it while it is unreachable.
+    $new = Join-Path $Dir "bot_server.py.new"
+    try {
+        Invoke-WebRequest "https://raw.githubusercontent.com/chiruabay231-beep/gold/claude/ios-backtest-custom-indicators-jptyoz/bot-server/bot_server.py" -OutFile $new -UseBasicParsing -ErrorAction Stop
+        if ((Get-Content $new -Raw -Encoding UTF8) -match 'tunnel_mode') { Move-Item $new (Join-Path $Dir "bot_server.py") -Force; Ok "Đã cập nhật máy chủ bot (bản có Tailscale)" }
+        else { Remove-Item $new -Force; Bad "Bản máy chủ tải về chưa có Tailscale: chờ vài phút rồi chạy lại lệnh này" }
+    } catch { Bad "Không tải được bản máy chủ mới: $($_.Exception.Message)" }
     $path = Join-Path $Dir "config.json"
     $c = Get-Content $path -Raw | ConvertFrom-Json
     $c | Add-Member -NotePropertyName tunnel_mode -NotePropertyValue "tailscale" -Force
