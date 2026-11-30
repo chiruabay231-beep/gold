@@ -99,6 +99,11 @@ if [ -x "$VMRUN" ]; then
   [ -z "$VMX" ] && VMX=$("$VMRUN" list 2>/dev/null | grep -i "\.vmx$" | head -1 || true)
   if [ -n "$VMX" ]; then
     echo "==> VMware: tự bật máy ảo khi đăng nhập Mac ($VMX)"
+    # On another disk (e.g. an external SSD): after a power cut it may mount a little after login, so the
+    # agent waits for the virtual machine's file (up to 10 minutes) before starting it.
+    case "$VMX" in /Volumes/*) echo "    (máy ảo ở ổ ngoài: chờ ổ gắn xong rồi mới bật — để ổ luôn cắm vào Mac)";; esac
+    xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+    VMRUN_XML=$(xml "$VMRUN"); VMX_XML=$(xml "$VMX")
     cat > "$VMAGENT" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -106,7 +111,7 @@ if [ -x "$VMRUN" ]; then
 <dict>
   <key>Label</key><string>com.goldbot.vmware</string>
   <key>ProgramArguments</key>
-  <array><string>$VMRUN</string><string>-T</string><string>fusion</string><string>start</string><string>$VMX</string><string>gui</string></array>
+  <array><string>/bin/sh</string><string>-c</string><string>i=0; while [ ! -f "\$2" ]; do i=\$((i+1)); [ \$i -gt 120 ] &amp;&amp; break; sleep 5; done; sleep 5; exec "\$1" -T fusion start "\$2" gui</string><string>sh</string><string>$VMRUN_XML</string><string>$VMX_XML</string></array>
   <key>RunAtLoad</key><true/>
 </dict>
 </plist>
