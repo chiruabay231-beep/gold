@@ -27,6 +27,14 @@ final class BotLive {
     @ObservationIgnored private var running = false
     @ObservationIgnored private var ledgerAt = Date.distantPast
 
+    /// The bot's market price now on its account (every second while the Bot tab shows, else with each account
+    /// read): the open P/L and the chart's last candle move with it, not only when the account is read again.
+    struct Quote: Decodable { var symbol: String?; var bid: Double; var ask: Double; var contractSize: Double?; var time: Double? }
+    var quote: Quote?
+    /// Each position's P/L as the account last gave it, and the bid / ask then: the live P/L is that plus the
+    /// price's move since (swap and commission stay in it).
+    @ObservationIgnored private var readAt: [Int: (profit: Double, bid: Double, ask: Double)] = [:]
+
     /// The grid bot as last read, its positions' P/L from the account read every 2 s.
     var book: BotBook? {
         guard var b = (slot?.books ?? []).first else { return nil }
@@ -72,10 +80,41 @@ final class BotLive {
                 return
             }
         }
+        await readQuote(client)
         if let data = try? await client.send(prefix + "/mt5/trading", timeout: 15),
            let fresh = try? JSONDecoder().decode(BotAccount.self, from: data) {
             account = fresh
+            if let q = quote {
+                var anchors: [Int: (profit: Double, bid: Double, ask: Double)] = [:]
+                for p in fresh.positions ?? [] { if let t = p.ticket, let profit = p.profit { anchors[t] = (profit, q.bid, q.ask) } }
+                readAt = anchors
+            } else {
+                readAt = [:]
+            }
         }
+    }
+
+    /// The bot's symbol's bid / ask now (server 8.8+).
+    func readQuote(_ client: RemoteBotClient? = RemoteBotSettings.client()) async {
+        guard let client, let symbol = (slot?.books ?? []).first?.symbol, !symbol.isEmpty,
+              let data = try? await client.send(prefix + "/mt5/quote?symbol=" + RemoteBotClient.queryValue(symbol), timeout: 5),
+              let q = try? JSONDecoder().decode(Quote.self, from: data), q.bid > 0, q.ask > 0 else { return }
+        quote = q
+    }
+
+    /// Every second while the Bot tab shows: the price, so the P/L and the last candle move live.
+    func followQuotes() async {
+        while !Task.isCancelled {
+            await readQuote()
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+    }
+
+    /// The account's equity moved by the open P/L's change since it was read.
+    var liveEquity: Double? {
+        guard let equity = account?.equity, let book else { return account?.equity }
+        let read = (account?.positions ?? []).reduce(0) { $0 + ($1.profit ?? 0) }
+        return equity - read + book.positions.reduce(0) { $0 + $1.profit }
     }
 
     /// Each MT5 position's P/L from the account read last (every 2 s) instead of the bot's (every 8 s).
@@ -86,6 +125,12 @@ final class BotLive {
         return positions.map { p in
             var q = p
             if let t = p.ticket, let profit = byTicket[t] { q.profit = profit }
+            // Moved on by the price since the account was read: a BUY closes at the bid, a SELL at the ask.
+            if let t = p.ticket, let a = readAt[t], let now = quote, let lots = p.lots {
+                let size = now.contractSize ?? 100
+                let move = p.side == "long" ? now.bid - a.bid : a.ask - now.ask
+                q.profit = a.profit + move * lots * size
+            }
             return q
         }
     }

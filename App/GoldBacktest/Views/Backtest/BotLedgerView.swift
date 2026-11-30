@@ -79,6 +79,8 @@ struct BotLedgerView: View {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
+        // The price every second: the P/L, the equity and the chart's last candle move with it.
+        .task(id: live.showReal) { await live.followQuotes() }
         .refreshable { await live.refresh(force: true); await load() }
     }
 
@@ -126,7 +128,7 @@ struct BotLedgerView: View {
                 .onChange(of: tf) { _, _ in chart = nil; Task { await load() } }
             }
             if let chart, chart.candles.count > 1 {
-                BotLiveChart(data: chart, positions: book.positions, seconds: Self.seconds(tf))
+                BotLiveChart(data: chart, positions: book.positions, seconds: Self.seconds(tf), quote: live.quote)
                     .id(tf)
                     .frame(height: 300)
                     // A finger on the chart drags the chart, not the page.
@@ -151,7 +153,7 @@ struct BotLedgerView: View {
         let wins = closed.filter { $0.profit > 0 }.count
         let when = period.label.lowercased()
         let balance = book.paper ? book.balance : account?.balance
-        let equity = book.paper ? book.balance.map { $0 + open } : account?.equity
+        let equity = book.paper ? book.balance.map { $0 + open } : live.liveEquity
         return LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
             tile("Lãi/lỗ đã chốt (\(when))", Self.money(net), net >= 0 ? .green : .red)
             tile("Đang mở", "\(book.positions.count) · \(Self.money(open))", open >= 0 ? .green : .red)
@@ -383,22 +385,37 @@ struct BotLiveChart: View {
     var data: BotChartData
     var positions: [BotBook.Open]
     var seconds: TimeInterval
+    /// The price now: the last candle follows it (a new one when its time is up) until the bars are read again.
+    var quote: BotLive.Quote? = nil
     @AppStorage("live.theme") private var themeName = "tradingView"
     @AppStorage(ChartBackground.key) private var chartBackgroundJSON = ""
     @State private var viewport = ChartViewport()
 
     var body: some View {
-        let bars = data.candles.compactMap { r -> Candle? in
+        var bars = data.candles.compactMap { r -> Candle? in
             guard r.count >= 5 else { return nil }
             return Candle(time: Date(timeIntervalSince1970: r[0]), open: r[1], high: r[2], low: r[3], close: r[4],
                           volume: r.count > 5 ? r[5] : 0)
+        }
+        if let q = quote, var last = bars.last {
+            let at = q.time.map { Date(timeIntervalSince1970: $0) } ?? Date()
+            if at.timeIntervalSince(last.time) >= seconds {
+                // Its time is up: the next candle starts at the price now.
+                let start = Date(timeIntervalSince1970: floor(at.timeIntervalSince1970 / seconds) * seconds)
+                bars.append(Candle(time: start, open: q.bid, high: q.bid, low: q.bid, close: q.bid))
+            } else if at >= last.time {
+                last.close = q.bid
+                last.high = max(last.high, q.bid)
+                last.low = min(last.low, q.bid)
+                bars[bars.count - 1] = last
+            }
         }
         let theme = (themeName == "binance" ? ChartTheme.binance : .tradingView).with(background: ChartBackground.decode(chartBackgroundJSON))
         return CandleChart(candles: bars,
                            showVolume: false,
                            countdownInterval: seconds,
                            theme: theme,
-                           askPrice: data.ask,
+                           askPrice: quote?.ask ?? data.ask,
                            priceLines: lines(bars),
                            priceDecimals: data.digits,
                            viewport: $viewport)

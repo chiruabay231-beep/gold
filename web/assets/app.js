@@ -3762,6 +3762,7 @@
       const key = bot + ":" + mode;
       document.querySelectorAll("#botHub [data-hub]").forEach((el) => { el.hidden = !el.dataset.hub.split(" ").includes(key); });
       if (!this.botLiveTimer) this.botLiveTimer = setInterval(() => this.renderBotLive(), 4000);
+      this.startBotQuotes();
       this.renderBotLive();
       // The strategy bot: demo on the server or orders on MT5, set from the mode.
       const broker = $("abBroker"), source = $("abSource");
@@ -3802,8 +3803,12 @@
       const norm = (h) => ({ side: h.side, spreadCost: h.spreadCost, entry: h.entry ?? h.entryPrice ?? null, exit: h.exit ?? h.exitPrice ?? null,
         openTime: h.openTime ?? h.entryTime ?? null, closeTime: h.closeTime ?? h.exitTime ?? null, profit: +h.profit || 0, lots: h.lots, reason: h.reason });
       const pick = (st, name) => st && st.config ? { name, running: !!st.config.running, paper: !!st.config.paper, symbol: st.config.symbol, interval: st.config.interval || "1m",
-        positions: (st.positions || []).map((p) => ({ side: p.side, entry: p.entry ?? p.entryPrice, profit: +p.profit || 0, lots: p.lots,
-          stop: p.trail ?? p.stop ?? null, stopKind: p.trail != null ? "trailing" : p.stopKind, openTime: p.openTime ?? null })), history: (st.history || []).map(norm), stats: st.stats } : null;
+        positions: (st.positions || []).map((p) => {
+          const o = { side: p.side, entry: p.entry ?? p.entryPrice, profit: +p.profit || 0, lots: p.lots, now: p.now ?? null,
+            stop: p.trail ?? p.stop ?? null, stopKind: p.trail != null ? "trailing" : p.stopKind, openTime: p.openTime ?? null };
+          if (!st.config.paper) o.profit = this.botLiveProfit(o);
+          return o;
+        }), history: (st.history || []).map(norm), stats: st.stats } : null;
       if (bot === "tick") return pick(this.tickStatus, "⚡ Nến tick");
       if (bot === "grid") return pick(this.gridStatus, "🕸️ Nhồi lệnh");
       if (bot === "sr") return pick(this.srStatus, "🧱 Cản & Hỗ trợ");
@@ -3813,6 +3818,61 @@
       const s = a.st.settings || {};
       return { name: "📈 Chiến lược" + (s.strategyName ? ": " + s.strategyName : ""), running: !!a.st.running, paper: s.broker !== "mt5", symbol: s.symbol, interval: s.interval,
         positions: (a.st.positions || []).map((p) => ({ side: p.side, entry: p.entryPrice, profit: +p.profit || 0 })), history: (a.hist || []).map(norm) };
+    },
+
+    /** A bot position's P/L at the price now (read every second): the server's, moved by the price since it read
+     *  it (a BUY closes at the bid, a SELL at the ask); swap and commission stay in it. */
+    botLiveProfit(p) {
+      const q = this.botQuote;
+      if (!q || p.now == null || p.lots == null || Date.now() - (q.at || 0) > 10000) return p.profit;
+      const px = p.side === "long" ? q.bid : q.ask;
+      return p.profit + (p.side === "long" ? 1 : -1) * (px - p.now) * p.lots * (+q.contractSize || 100);
+    },
+
+    /** Every second while the Bot tab shows: the bot account's price, so the last candle and the money move live. */
+    startBotQuotes() {
+      if (this.botQuoteTimer) return;
+      this.botQuoteTimer = setInterval(async () => {
+        if (this.tab !== "autobot" || document.hidden || !this.botSeries || !this.botSym || this.botQuoteBusy) return;
+        this.botQuoteBusy = true;
+        try {
+          const q = await this.botCall(`/mt5/quote?symbol=${encodeURIComponent(this.botSym)}`);
+          if (q && q.bid > 0 && q.ask > 0) { q.at = Date.now(); this.botQuote = q; this.onBotQuote(q); }
+        } catch { /* next second */ } finally { this.botQuoteBusy = false; }
+      }, 1000);
+    },
+
+    onBotQuote(q) {
+      const bars = this.botBars;
+      if (!bars || !bars.length) return;
+      const sec = TF_SECONDS[this.botTf] || 60, last = bars[bars.length - 1], t = q.time || Date.now() / 1000;
+      if (t >= last.time + sec) {
+        // Its time is up: the next candle starts at the price now.
+        const start = Math.floor(t / sec) * sec;
+        bars.push({ time: start, open: q.bid, high: q.bid, low: q.bid, close: q.bid, volume: 0 });
+      } else if (t >= last.time) {
+        last.close = q.bid; last.high = Math.max(last.high, q.bid); last.low = Math.min(last.low, q.bid);
+      }
+      const b = bars[bars.length - 1];
+      try { this.botSeries.update({ time: b.time + TZ, open: b.open, high: b.high, low: b.low, close: b.close }); } catch { /* reloading */ }
+      if (this.botAskLine) this.botAskLine.applyOptions({ price: q.ask, title: `Ask · spread ${(q.ask - q.bid).toFixed(Math.min(this.digitsFor(this.botSym), 3))}` });
+      if (this.botBidLine) this.botBidLine.applyOptions({ price: q.bid });
+      this.updateBotMoney();
+    },
+
+    /** The open P/L on the pill, the entry lines' labels and the "Đang mở" figure, at the price now. */
+    updateBotMoney() {
+      const v = this.botView();
+      if (!v) return;
+      const open = v.positions.reduce((a, p) => a + (p.profit || 0), 0);
+      const pb = $("blPill") && $("blPill").querySelector("b");
+      if (pb) { pb.textContent = signed(open); pb.className = open >= 0 ? "pos" : "neg"; }
+      v.positions.filter((p) => p.entry != null).forEach((p, i) => {
+        const l = (this.botLines || [])[i];
+        if (l) l.applyOptions({ title: `${p.side === "long" ? "BUY" : "SELL"} ${p.lots ?? ""} ${p.profit >= 0 ? "+" : ""}${p.profit.toFixed(2)}` });
+      });
+      const os = $("blOpenStat");
+      if (os) { os.textContent = `${v.positions.length} · ${signed(open)}`; os.className = open >= 0 ? "pos" : "neg"; }
     },
 
     /** Drawing on the bot's chart: its own drawings for each symbol (not the main chart's), a small toolbar over the
@@ -4140,10 +4200,13 @@
           lineWidth: 1, lineStyle: 1, axisLabelVisible: true, title: `${slName[p.stopKind] || "SL"} ${p.side === "long" ? "BUY" : "SELL"}` })));
         // The spread, as MT5 draws it: the candles are Bid, the Ask line over them (buys fill there, sells close there).
         const st0 = this.botStatusFor(), live = st0.price || (v.symbol === this.symbol && this.bid != null && this.ask != null ? { bid: this.bid, ask: this.ask } : null);
-        if (live && live.ask != null && live.bid != null && live.ask > live.bid) {
-          const sp = live.ask - live.bid, dd = this.digitsFor(v.symbol);
-          this.botLines.push(this.botSeries.createPriceLine({ price: live.ask, color: "#f0455a", lineWidth: 1, lineStyle: 0, axisLabelVisible: true, title: `Ask · spread ${sp.toFixed(Math.min(dd, 3))}` }));
-          this.botLines.push(this.botSeries.createPriceLine({ price: live.bid, color: "#8b93a7", lineWidth: 1, lineStyle: 0, axisLabelVisible: true, title: "Bid" }));
+        this.botAskLine = this.botBidLine = null;
+        const lq = this.botQuote && Date.now() - (this.botQuote.at || 0) < 10000 ? this.botQuote : live;
+        if (lq && lq.ask != null && lq.bid != null && lq.ask > lq.bid) {
+          const sp = lq.ask - lq.bid, dd = this.digitsFor(v.symbol);
+          this.botAskLine = this.botSeries.createPriceLine({ price: lq.ask, color: "#f0455a", lineWidth: 1, lineStyle: 0, axisLabelVisible: true, title: `Ask · spread ${sp.toFixed(Math.min(dd, 3))}` });
+          this.botBidLine = this.botSeries.createPriceLine({ price: lq.bid, color: "#8b93a7", lineWidth: 1, lineStyle: 0, axisLabelVisible: true, title: "Bid" });
+          this.botLines.push(this.botAskLine, this.botBidLine);
         }
       } catch (e) {
         $("blSub").textContent += " · " + plain(e.message);
@@ -4164,7 +4227,7 @@
       if (this.eqHover && $("botPL").querySelector(".eq-wrap")) return;  // being read: left as it is
       $("botPL").innerHTML = `<div class="stats">
           ${stat("Lãi/lỗ đã chốt", signed(net), net >= 0 ? "pos" : "neg")}
-          ${stat("Đang mở", `${v.positions.length} · ${signed(open)}`, open >= 0 ? "pos" : "neg")}
+          <div class="stat"><span>Đang mở</span><b id="blOpenStat" class="${open >= 0 ? "pos" : "neg"}">${v.positions.length} · ${signed(open)}</b></div>
           ${stat("Thắng", h.length ? `${wins.length}/${h.length} · ${Math.round(wins.length / h.length * 100)}%` : "–")}
           ${stat("Profit factor", gl > 0 ? (gp / gl).toFixed(2) : gp > 0 ? "∞" : "–")}
           ${(() => { const rb = +store.get("aurum.rebate") || 0; if (!rb) return ""; const lots = h.reduce((a, x) => a + (+x.lots || 0), 0), got = lots * rb;
