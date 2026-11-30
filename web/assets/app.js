@@ -2343,40 +2343,46 @@
     /** One call; when the address moved, find the new one and try again. */
     /** The bots' server: the second copy (the computer's own MT5 account) when it runs and "Bot chạy trên tài
      *  khoản riêng" is on, else the main one. Charts and manual trading always stay on the main account. */
+    /** Which account the bot runs on, picked at the top of the Bot tab: "demo" (the second MT5) or "real" (the
+     *  third MT5, a real account logged in for the bot). The chart's own account is never the bot's. */
+    botSlot() { return store.get("aurum.botSlot") === "real" ? "real" : "demo"; },
+    botPrefix() { return this.botSlot() === "real" ? "/acct3" : "/acct2"; },
+
+    /** The bots' server: the picked account's own copy of the server (through the main one). Worked out into locals
+     *  and set at the end; a check that fails or comes back half-way (a slow reply, its MT5 busy) keeps the last
+     *  answer for the same account. */
     async pickAccountServer() {
       this.mainBase = this.mainBase || this.base;
-      // The bot goes where the DEMO account is: the second MT5 when it is logged in to a demo one (the chart
-      // keeping the real account), else the chart's own account. Worked out into locals and set at the end, and a
-      // check that fails or comes back half-way (a slow reply, the second MT5 busy) keeps the last answer: the
-      // bot never flips to the chart's account for a moment.
-      let own = false, proxy = false, base = null, acct = this.botAcct;
+      const slot = this.botSlot(), same = this.botSlotKey === slot;
+      let acct = same ? this.botAcct : null, proxy = true, base = "proxy";
       try {
         const st = await api(this.mainBase, this.secret, "/status");
-        const w = st.webAccount;
-        if (w && w.enabled && !w.running && this.ownAccount) return;  // starting / busy: unknown
+        const w = slot === "real" ? st.realAccount : st.webAccount;
+        this.botSlotOld = slot === "real" && st.realAccount === undefined;
+        if (same && w && w.enabled && !w.running && this.botAcct && this.botAcct.login) return;  // starting / busy: unknown
+        acct = null;
         if (w && w.enabled && w.running && (w.proxy || w.url)) {
-          const b = w.proxy ? this.mainBase + "/acct2" : w.url;
+          proxy = !!w.proxy; base = w.proxy ? "proxy" : w.url;
           let t;
-          try { t = await api(b, this.secret, "/mt5/trading"); } catch { if (this.ownAccount !== undefined) return; t = null; }
-          if (this.ownAccount && !(t && t.login)) return;  // its MT5 reconnecting: unknown
+          try { t = await api(w.proxy ? this.mainBase + this.botPrefix() : w.url, this.secret, "/mt5/trading"); } catch { if (same) return; t = null; }
+          if (same && this.botAcct && this.botAcct.login && !(t && t.login)) return;  // its MT5 reconnecting: unknown
           acct = t;
-          if (t && t.login && t.mode !== "real") { own = true; proxy = !!w.proxy; base = w.proxy ? "proxy" : w.url; }
         }
-      } catch { if (this.ownAccount !== undefined) return; }
-      this.botAcct = acct; this.ownAccount = own; this.botProxy = proxy; this.botBase = base;
+      } catch { if (same) return; }
+      this.botAcct = acct; this.ownAccount = true; this.botSlotKey = slot; this.botProxy = proxy; this.botBase = base;
     },
     mainCall(path, body) { return api(this.mainBase || this.base, this.secret, path, body); },
     /** The address of the bot's own account: through the main server (/acct2) or its own tunnel (older servers). */
-    botUrl() { return this.botProxy ? (this.mainBase || this.base) + "/acct2" : this.botBase; },
+    botUrl() { return this.botProxy ? (this.mainBase || this.base) + this.botPrefix() : this.botBase; },
     /** A call for the bots (their own server when it runs). */
     async botCall(path, body) {
-      if (!this.botBase) return this.call(path, body);
+      if (!this.botBase) await this.pickAccountServer();
       try {
         return await api(this.botUrl(), this.secret, path, body);
       } catch (e) {
         if (!(e instanceof Unreachable)) throw e;
         await this.pickAccountServer();
-        return this.botBase ? api(this.botUrl(), this.secret, path, body) : this.call(path, body);
+        return api(this.botUrl(), this.secret, path, body);
       }
     },
 
@@ -3728,7 +3734,8 @@
       // The other bots are gone from the website: the grid bot only.
       const BOTS = [["grid", "🕸️ Nhồi lệnh"]];
       // No virtual run any more: the bot is tested on an Exness demo account (its second MT5).
-      const MODES = [["mt5", "💹 Tài khoản demo Exness", this.ownAccount ? "lệnh trên MT5 thứ 2 của bot" : "lệnh trên MT5"], ["backtest", "🧪 Backtest", "chạy trên tick / nến đã qua"]];
+      const realSlot = this.botSlot() === "real";
+      const MODES = [["mt5", realSlot ? "💹 Tài khoản THẬT" : "💹 Tài khoản demo Exness", realSlot ? "lệnh trên MT5 thứ 3 (tiền thật)" : "lệnh trên MT5 thứ 2 của bot"], ["backtest", "🧪 Backtest", "chạy trên tick / nến đã qua"]];
       let bot = "grid", mode = store.get("aurum.hubMode") || "mt5";
       store.set("aurum.hubBot", "grid");
       if (!MODES.some(([k]) => k === mode)) { mode = "mt5"; store.set("aurum.hubMode", "mt5"); }
@@ -3740,15 +3747,15 @@
       modes.querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => { store.set("aurum.hubMode", b.dataset.m); this.applyBotHub(); }));
       // The MT5 account in use: demo or real (from the last trading status).
       // The account the bot trades on: its own (the second MT5) when that runs, else the chart's main one.
-      const t = (this.ownAccount ? this.botAcct : this.lastTrading) || {}, acct = $("hubAcct");
+      const t = this.botAcct || {}, acct = $("hubAcct");
       if (acct) {
         if (mode === "demo" || mode === "backtest") {
           acct.textContent = mode === "demo" ? "🎮 Tài khoản ảo" : "🧪 Backtest";
           acct.className = "badge on";
         } else {
-          acct.textContent = !t.login ? (this.ownAccount ? "Tài khoản bot chưa đăng nhập" : "Chưa có tài khoản demo cho bot")
-            : t.mode === "real" ? `⛔ Chưa có tài khoản demo — chart #${t.login} là THẬT, bot không chạy trên đó`
-            : `${this.ownAccount ? "🖥️ MT5 thứ 2" : "Tài khoản chart"} #${t.login} · demo`;
+          acct.textContent = !t.login ? (realSlot ? "Tài khoản thật chưa đăng nhập" : "Tài khoản demo chưa đăng nhập")
+            : realSlot ? (t.mode === "real" ? `💰 MT5 thứ 3 #${t.login} · THẬT` : `MT5 thứ 3 #${t.login} · demo (ô này dành cho tài khoản thật)`)
+            : t.mode === "real" ? `⛔ MT5 thứ 2 #${t.login} là THẬT — ô Demo chỉ chạy demo` : `🖥️ MT5 thứ 2 #${t.login} · demo`;
           acct.className = "badge " + (t.login ? (t.mode === "real" ? "real" : "on") : "off");
         }
       }
@@ -3781,7 +3788,7 @@
         "tick:demo": "Chạy thử: bot chạy trên máy chủ theo giá Exness thật từng tick, lệnh và số dư là ẢO (không đặt lệnh lên MT5, kể cả khi đang đăng nhập tài khoản thật).",
         "grid:backtest": "Backtest bot nhồi lệnh trên tick thật Exness (tối đa 2 ngày) hoặc trên nến 1 phút (ước lượng). Xem kỹ ô 'Âm sâu nhất khi đang gồng': đó là số tiền tài khoản phải chịu được.",
         "grid:demo": "Chạy thử: bot nhồi lệnh chạy trên máy chủ theo giá Exness thật từng tick, lệnh và số dư là ẢO (không đặt lệnh lên MT5).",
-        "grid:mt5": this.ownAccount ? "Bot đặt lệnh trên TÀI KHOẢN RIÊNG của bot (ô phía trên). Chỉ chạy trên tài khoản DEMO khi bot chưa test xong." : `Bot đặt lệnh trên tài khoản đang đăng nhập ở chart${this.lastTrading && this.lastTrading.login ? ` (#${this.lastTrading.login} · ${this.lastTrading.mode === "real" ? "THẬT — bot sẽ không chạy" : "demo"})` : ""}. Chỉ nhận tài khoản DEMO: tài khoản thật bị từ chối, và nếu chart đổi sang tài khoản thật thì bot tự tắt.`,
+        "grid:mt5": realSlot ? "Bot đặt lệnh bằng TIỀN THẬT trên MT5 thứ 3 (ô phía trên), không đụng tới tài khoản của chart. Bật bot sẽ hỏi xác nhận." : "Bot đặt lệnh trên MT5 thứ 2 (tài khoản DEMO ở ô phía trên), không đụng tới tài khoản của chart.",
       };
       const real = t.login && t.mode === "real" && mode !== "backtest" && !(mode === "demo" && (bot === "strategy" || bot === "tick" || bot === "grid"));
       $("hubNote").innerHTML = (notes[key] ? esc(notes[key]) : "") + (real ? `<div class="warn">⚠️ Đang đăng nhập TÀI KHOẢN THẬT: bot sẽ đặt lệnh bằng tiền thật.</div>` : "");
@@ -4062,7 +4069,7 @@
         mk.checked = store.get("aurum.botMarks") === "1";
         mk.onchange = () => { store.set("aurum.botMarks", mk.checked ? "1" : null); this.renderBotLive(); };
       }
-      $("blSub").textContent = v ? `${(v.symbol || "–").replace(/m$/, "")} · ${v.interval || ""}${this.ownAccount ? " · tài khoản riêng của bot" : ""}` : "chưa có dữ liệu";
+      $("blSub").textContent = v ? `${(v.symbol || "–").replace(/m$/, "")} · ${v.interval || ""}${this.botSlot() === "real" ? " · tài khoản THẬT" : " · tài khoản demo"}` : "chưa có dữ liệu";
       // A status pill: running (virtual / on MT5) with a live dot, or stopped; the open P/L beside it.
       const pill = $("blPill");
       if (pill) {
@@ -4167,7 +4174,7 @@
           const cfg = this.botStatusFor().config || {}, since = +(cfg.statsSince || 0);
           if (!since) return "";
           // The balance it started again with, and the account's now.
-          const acct = cfg.paper ? null : (this.ownAccount ? this.botAcct : this.lastTrading) || null;
+          const acct = cfg.paper ? null : this.botAcct || null;
           const start = cfg.statsStartBalance, nowBal = acct && acct.balance != null ? +acct.balance : null;
           return `<p class="muted small">↺ Tính từ <b>${new Date(since * 1000).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</b> (lần bắt đầu lại / nạp tiền gần nhất)${start != null ? ` · vốn lúc đó <b>${money(start)}$</b>` : ""}${start != null && nowBal != null ? ` · bây giờ <b>${money(nowBal)}$</b> (<b class="${nowBal - start >= 0 ? "pos" : "neg"}">${signed(nowBal - start)}</b>)` : ""}</p>`;
         })()}
@@ -4359,11 +4366,11 @@
       const floating = pos.reduce((a, p) => a + (p.profit || 0), 0);
       // Virtual run: its own book. On MT5: the account the bot trades (its second MT5, or the chart's).
       const paper = !!c.paper && st.paper;
-      const t = paper ? null : (this.ownAccount ? this.botAcct : this.lastTrading) || null;
+      const t = paper ? null : this.botAcct || null;
       const bal = paper ? st.paper.balance : t && t.balance != null ? +t.balance : null;
       const eq = paper ? (st.paper.equity ?? st.paper.balance + floating) : t && t.equity != null ? +t.equity : null;
       const who = paper ? `<span class="m5-tag paper">ẢO</span> Tài khoản ảo của bot`
-        : t && t.login ? `<span class="m5-tag ${t.mode === "real" ? "real" : ""}">${t.mode === "real" ? "THẬT" : "DEMO"}</span> #${esc(String(t.login))}${t.server ? ` · ${esc(t.server)}` : ""}${this.ownAccount ? " · MT5 thứ 2" : " · tài khoản chart"}`
+        : t && t.login ? `<span class="m5-tag ${t.mode === "real" ? "real" : ""}">${t.mode === "real" ? "THẬT" : "DEMO"}</span> #${esc(String(t.login))}${t.server ? ` · ${esc(t.server)}` : ""}${this.botSlot() === "real" ? " · MT5 thứ 3" : " · MT5 thứ 2"}`
         : "Chưa có tài khoản MT5";
       const cell = (k, v, cls = "") => `<div class="m5-cell"><span>${k}</span><b class="${cls}">${v}</b></div>`;
       const sym = c.symbol;
@@ -4658,23 +4665,23 @@
         const g = this.gridSettings();
         if (!g.paper) {
           // Where the demo account is now (one of the two MT5 may have logged in / out meanwhile).
-          const was = this.ownAccount;
           await this.pickAccountServer();
-          if (was !== this.ownAccount) { this.ownHtml = ""; this.renderOwnAccount(); }
-          const t = (this.ownAccount ? this.botAcct : this.lastTrading) || {};
+          this.ownHtml = ""; this.renderOwnAccount();
+          const t = this.botAcct || {};
           if (!t.login) {
-            toast("Chưa có tài khoản MT5 đăng nhập cho bot: đăng nhập tài khoản demo Exness (trên chart, hoặc MT5 thứ 2 ở ô trên cùng).", true);
+            toast(this.botSlot() === "real" ? "Chưa đăng nhập tài khoản thật cho bot: đăng nhập ở ô \"Tài khoản thật\" trên cùng." : "Chưa đăng nhập tài khoản demo cho bot: đăng nhập ở ô \"Demo\" trên cùng.", true);
             return;
           }
         }
-        const a = (this.ownAccount ? this.botAcct : this.lastTrading) || {};
-        if (!g.paper && a.mode === "real") {
-          toast(`Tài khoản #${a.login} là TÀI KHOẢN THẬT: bot nhồi lệnh chưa test xong nên chỉ chạy trên DEMO. Đăng nhập tài khoản demo Exness trên chart rồi bật lại.`, true);
+        const a = this.botAcct || {}, realMoney = !g.paper && a.mode === "real";
+        if (realMoney && this.botSlot() !== "real") {
+          toast(`MT5 thứ 2 #${a.login} là TÀI KHOẢN THẬT: ô Demo chỉ chạy demo. Muốn chạy tiền thật, chọn ô "Tài khoản thật" ở trên.`, true);
           return;
         }
-        const where = `${this.ownAccount ? "TÀI KHOẢN BOT" : "TÀI KHOẢN CHÍNH CỦA CHART"} #${a.login || "?"} (${a.mode === "real" ? "TIỀN THẬT" : "demo"})`;
+        const where = `${this.botSlot() === "real" ? "MT5 THỨ 3" : "MT5 THỨ 2"} #${a.login || "?"} (${a.mode === "real" ? "TIỀN THẬT" : "demo"})`;
         if (!g.paper && !confirm(`Bot nhồi lệnh sẽ đặt lệnh trên ${where}, tới ${this.gridRisk(g).total} lot mỗi rổ. Tiếp tục?`)) return;
-        send(e.currentTarget, { running: true }, "Đã bật bot nhồi lệnh");
+        if (realMoney && !confirm(`⚠️ TIỀN THẬT: bot sẽ tự vào lệnh bằng tiền thật trên #${a.login}${a.balance != null ? ` (số dư ${money(a.balance)})` : ""}. Một lần thua có thể mất nhiều rổ thắng. Bạn chắc chắn muốn bật?`)) return;
+        send(e.currentTarget, realMoney ? { running: true, confirmReal: true } : { running: true }, "Đã bật bot nhồi lệnh");
       };
       if (stop) stop.onclick = (e) => send(e.currentTarget, { running: false }, "Đã tắt bot (lệnh đang mở giữ nguyên)");
       if (save) save.onclick = (e) => send(e.currentTarget, {}, "Đã lưu");
@@ -4684,8 +4691,6 @@
         const r = await act(e.currentTarget, () => this.botCall("/gridbot", { restart: true }));
         if (!r) return;
         if (!r.config || r.config.statsSince === undefined) { toast("Máy chủ chưa có \"Bắt đầu lại\": vào tab Máy chủ → Cập nhật (bản 9.7) rồi bấm lại.", true); return; }
-        // The chart's own account's bot too (the bot may have run there before its own account).
-        if (this.ownAccount) this.mainCall("/gridbot", { restart: true }).catch(() => {});
         toast("Đã bắt đầu lại: lịch sử và thống kê tính từ bây giờ");
         this.gridStatus = r; this.renderGridBot(r, ""); this.renderBotLive();
       };
@@ -5115,7 +5120,7 @@
       if (!b) return;
       const parts = [];
       const g = this.gridStatus && this.gridStatus.config;
-      if (this.owner && g && g.running) parts.push(`🕸️ Bot nhồi lệnh · ${g.symbol} · ${g.paper ? "ảo" : this.ownAccount ? "tài khoản bot" : "MT5"}`);
+      if (this.owner && g && g.running) parts.push(`🕸️ Bot nhồi lệnh · ${g.symbol} · ${g.paper ? "ảo" : this.botSlot() === "real" ? "tài khoản THẬT" : "tài khoản demo"}`);
       b.hidden = !parts.length;
       b.textContent = parts.join("  ·  ");
       b.onclick = () => this.setTab("autobot");
@@ -5278,33 +5283,39 @@
     async renderOwnAccount() {
       const box = $("ownAcctBox");
       if (!box) return;
+      const slot = this.botSlot(), isReal = slot === "real";
+      const path = isReal ? "/realacct" : "/webacct", name = isReal ? "MT5 thứ 3" : "MT5 thứ 2";
       let w = null, problem = "";
-      try { w = await this.mainCall("/webacct"); } catch (e) { problem = ServerTooOld(e) ? "Cập nhật máy chủ lên bản 4.7 để dùng." : plain(e.message); }
-      // Where the bot goes now (the demo account of the two), worked out again on every refresh.
-      const was = this.ownAccount;
+      try { w = await this.mainCall(path); }
+      catch (e) { problem = ServerTooOld(e) || e.status === 404 ? (isReal ? "Cập nhật máy chủ lên bản 9.8 (nút bên dưới) để chạy bot trên tài khoản thật." : "Cập nhật máy chủ lên bản 4.7 để dùng.") : plain(e.message); }
+      // Where the bot goes now, worked out again on every refresh.
       if (this.owner) await this.pickAccountServer();
-      if (was !== undefined && was !== this.ownAccount) { toast(this.ownAccount ? "Bot chuyển sang MT5 thứ 2 (tài khoản demo)" : "Bot về tài khoản của chart"); this.loadGridBot(true); }
-      const t = (this.ownAccount ? this.botAcct : this.lastTrading) || {};
-      const acctText = (x) => (x && x.login ? `#${esc(String(x.login))} · ${x.mode === "real" ? "THẬT" : "demo"}` : "chưa đăng nhập");
-      // One line: the account the bot trades on; the rest (sign in / change account, on / off) when tapped.
+      const t = this.botAcct || {};
+      const kindOk = t.login && (isReal ? t.mode === "real" : t.mode !== "real");
       const bad = !!(problem || (w && (w.error || (w.enabled && !w.running && w.startingFor > 120) || (w.enabled && w.running && !w.proxy && !w.url))));
-      const signedIn = !!(t.login && t.mode !== "real");
-      const open = bad || !signedIn || !!this.ownOpen;
-      const head = !w ? "Tài khoản bot" : signedIn
-        ? `Tài khoản bot: <b>#${esc(String(t.login))}</b> · demo${t.server ? ` · ${esc(t.server)}` : ""}`
-        : !w.enabled ? "Tài khoản bot: <b>đang tắt</b> — bấm để bật và đăng nhập demo Exness"
-        : !w.running ? "Tài khoản bot: <b>đang khởi động…</b>"
-        : t.login ? `Tài khoản bot: <b class="neg">#${esc(String(t.login))} · THẬT</b> — bot không chạy trên tài khoản thật`
-        : "Tài khoản bot: <b>chưa đăng nhập</b> — bấm để đăng nhập demo Exness";
-      const html = `<details class="own-fold" ${open ? "open" : ""}><summary><span class="own-dot ${signedIn ? "on" : ""}"></span><span class="grow">🖥️ ${head}</span><span class="own-more">Đổi / cài đặt</span></summary>
-        ${problem ? `<p class="warn">${esc(problem)}</p>` : ""}
+      const open = bad || !kindOk || !!this.ownOpen;
+      const acctLine = (x) => `<b>#${esc(String(x.login))}</b> · ${x.mode === "real" ? "THẬT" : "demo"}${x.server ? ` · ${esc(x.server)}` : ""}${x.balance != null ? ` · ${money(x.balance)}` : ""}`;
+      const head = !w ? "Tài khoản bot" : kindOk ? `${name}: ${acctLine(t)}`
+        : !w.enabled ? `${name}: <b>đang tắt</b> — bấm để bật và đăng nhập ${isReal ? "tài khoản THẬT" : "demo Exness"}`
+        : !w.running ? `${name}: <b>đang khởi động…</b>`
+        : t.login ? `${name}: <b class="neg">#${esc(String(t.login))} · ${t.mode === "real" ? "THẬT" : "demo"}</b> — ${isReal ? "ô này dành cho tài khoản thật" : "ô Demo không chạy tài khoản thật"}`
+        : `${name}: <b>chưa đăng nhập</b> — bấm để đăng nhập ${isReal ? "tài khoản THẬT" : "demo Exness"}`;
+      // Demo / real: which account the bot runs on (the chart's own account is never the bot's).
+      const seg = `<div class="hub-seg bot-slot" id="botSlot">
+          <button type="button" data-slot="demo" class="${isReal ? "" : "on"}"><b>🧪 Demo</b><span>MT5 thứ 2</span></button>
+          <button type="button" data-slot="real" class="${isReal ? "on" : ""}"><b>💰 Tài khoản thật</b><span>MT5 thứ 3 · tiền thật</span></button>
+        </div>`;
+      const html = `${seg}<details class="own-fold" ${open ? "open" : ""}><summary><span class="own-dot ${kindOk ? "on" : ""}"></span><span class="grow">🖥️ ${head}</span><span class="own-more">Đổi / cài đặt</span></summary>
+        ${problem ? `<p class="warn">${esc(problem)}</p>${isReal && /9\.8/.test(problem) ? `<div class="row-btns"><button class="btn btn-gold" id="ownUpdate" type="button">⟳ Cập nhật máy chủ</button></div>` : ""}` : ""}
         ${w ? `${w.error ? `<p class="warn">${esc(w.error)}</p>` : ""}
-          ${w.enabled && !w.running && w.startingFor > 120 ? `<p class="warn">Đã ${Math.round(w.startingFor / 60)} phút mà tài khoản bot chưa trả lời${w.log ? `: <span class="small">${esc(w.log)}</span>` : ""}. Thử <b>■ Tắt</b> rồi bật lại; vẫn vậy thì chụp ô này gửi hỗ trợ.</p>` : ""}
-          ${w.enabled && w.running && !w.proxy && !w.url ? `<p class="warn">Web chưa vào được tài khoản bot: máy chủ còn bản cũ. Bấm <b>Cập nhật máy chủ</b>, chờ 1 phút rồi tải lại trang.</p><div class="row-btns"><button class="btn btn-gold" id="ownUpdate" type="button">⟳ Cập nhật máy chủ</button></div>` : ""}
-          <p class="muted small">Bot chỉ chạy trên tài khoản <b>demo</b>; chart và app giữ tài khoản ${this.lastTrading && this.lastTrading.login ? `<b>#${esc(String(this.lastTrading.login))} · ${this.lastTrading.mode === "real" ? "thật" : "demo"}</b>` : "chính"}.</p>
+          ${w.enabled && !w.running && w.startingFor > 120 ? `<p class="warn">Đã ${Math.round(w.startingFor / 60)} phút mà ${name} chưa trả lời${w.log ? `: <span class="small">${esc(w.log)}</span>` : ""}. Thử <b>■ Tắt</b> rồi bật lại; vẫn vậy thì chụp ô này gửi hỗ trợ.</p>` : ""}
+          ${w.enabled && w.running && !w.proxy && !w.url ? `<p class="warn">Web chưa vào được ${name}: máy chủ còn bản cũ. Bấm <b>Cập nhật máy chủ</b>, chờ 1 phút rồi tải lại trang.</p><div class="row-btns"><button class="btn btn-gold" id="ownUpdate" type="button">⟳ Cập nhật máy chủ</button></div>` : ""}
+          <p class="muted small">${isReal
+            ? "MT5 thứ 3 trên máy Windows chỉ dành cho <b>tài khoản THẬT</b> của bot: bot đặt lệnh bằng tiền thật ở đây (bật bot sẽ hỏi xác nhận). Tài khoản của chart không bị đụng tới."
+            : "MT5 thứ 2 dành cho tài khoản <b>demo</b> của bot. Tài khoản của chart không bị đụng tới."}</p>
           ${w.enabled ? `<div id="ownLogin"></div>` : ""}
           <div class="row-btns">
-            <button class="btn ${w.enabled ? "btn-ghost btn-small" : "btn-gold"}" id="ownToggle" type="button">${w.enabled ? "■ Tắt tài khoản bot" : "▶ Bật tài khoản bot"}</button>
+            <button class="btn ${w.enabled ? "btn-ghost btn-small" : "btn-gold"}" id="ownToggle" type="button">${w.enabled ? `■ Tắt ${name}` : `▶ Bật ${name}${isReal ? " (tài khoản thật)" : ""}`}</button>
           </div>` : ""}
         </details>`;
       // Same as on screen: leave it (and the login form being typed in) alone; opening / closing it is no change.
@@ -5312,7 +5323,16 @@
       if (key === this.ownHtml && box.innerHTML) return;
       this.ownHtml = key;
       box.innerHTML = html;
-      if (w && w.enabled && w.running && (w.proxy || w.url)) this.renderOwnLogin(w.proxy ? (this.mainBase || this.base) + "/acct2" : w.url);
+      box.querySelectorAll("[data-slot]").forEach((b) => (b.onclick = async () => {
+        if (b.dataset.slot === this.botSlot()) return;
+        store.set("aurum.botSlot", b.dataset.slot);
+        this.ownHtml = ""; this.botAcct = null; this.gridStatus = null;
+        toast(b.dataset.slot === "real" ? "Bot: tài khoản THẬT (MT5 thứ 3)" : "Bot: tài khoản demo (MT5 thứ 2)");
+        await this.renderOwnAccount();
+        this.applyBotHub();
+        this.loadGridBot(true).then(() => this.applyBotHub());
+      }));
+      if (w && w.enabled && w.running && (w.proxy || w.url)) this.renderOwnLogin(w.proxy ? (this.mainBase || this.base) + this.botPrefix() : w.url);
       const fold = box.querySelector(".own-fold");
       if (fold) fold.ontoggle = () => { this.ownOpen = fold.open; };
       const toggle = $("ownToggle"), upd = $("ownUpdate");
@@ -5322,9 +5342,10 @@
       };
       if (toggle) toggle.onclick = async (e) => {
         const on = !w.enabled;
-        if (!on && this.ownAccount && this.gridStatus && this.gridStatus.config && this.gridStatus.config.running
-          && !confirm("Bot đang chạy trên MT5 thứ 2. Tắt MT5 thứ 2 thì bot ở đó dừng theo (lệnh đang mở giữ nguyên trên tài khoản demo). Tiếp tục?")) return;
-        const r = await act(e.currentTarget, () => this.mainCall("/webacct", { enabled: on }), on ? "Đang bật MT5 thứ 2 (lần đầu sao chép MT5, vài phút)…" : "Đã tắt MT5 thứ 2");
+        if (!on && this.gridStatus && this.gridStatus.config && this.gridStatus.config.running
+          && !confirm(`Bot đang chạy trên ${name}. Tắt ${name} thì bot ở đó dừng theo (lệnh đang mở giữ nguyên trên tài khoản). Tiếp tục?`)) return;
+        if (on && isReal && !confirm("Bật MT5 thứ 3 để đăng nhập TÀI KHOẢN THẬT cho bot? (Bot chỉ vào lệnh khi bạn bật bot và xác nhận lần nữa.)")) return;
+        const r = await act(e.currentTarget, () => this.mainCall(path, { enabled: on }), on ? `Đang bật ${name} (lần đầu sao chép MT5, vài phút)…` : `Đã tắt ${name}`);
         if (r) { this.ownHtml = ""; this.renderOwnAccount(); }
       };
     },
@@ -5406,11 +5427,13 @@
       const form = `<div class="fields three">
           <label>Số tài khoản<input id="olLogin" inputmode="numeric" placeholder="VD 123456789"></label>
           <label>Mật khẩu<input id="olPass" type="password" autocomplete="off"></label>
-          <label>Máy chủ<input id="olServer" placeholder="VD Exness-MT5Trial15" value="${esc((t && t.server) || "")}"></label>
+          <label>Máy chủ<input id="olServer" placeholder="${this.botSlot() === "real" ? "VD Exness-MT5Real8" : "VD Exness-MT5Trial15"}" value="${esc((t && t.server) || "")}"></label>
         </div>
         <div class="row-btns"><button class="btn btn-gold" id="olGo" type="button">Đăng nhập cho bot</button></div>`;
       // Signed in: the account is in the lines above; the form only behind "Đổi tài khoản".
-      box.innerHTML = `<div class="fp-sec" style="margin-top:6px">${t && t.login ? "Đổi tài khoản demo cho bot" : "Đăng nhập tài khoản demo Exness cho bot"}</div>${form}`;
+      const isReal = this.botSlot() === "real";
+      box.innerHTML = `<div class="fp-sec" style="margin-top:6px">${isReal ? (t && t.login ? "Đổi tài khoản THẬT cho bot" : "Đăng nhập tài khoản THẬT cho bot") : (t && t.login ? "Đổi tài khoản demo cho bot" : "Đăng nhập tài khoản demo Exness cho bot")}</div>${form}
+        ${isReal ? '<p class="muted small">Dùng mật khẩu chính (không phải mật khẩu investor). Mật khẩu chỉ lưu trên máy Windows của bạn.</p>' : ""}`;
       $("olGo").onclick = async (e) => {
         const login = $("olLogin").value.trim(), password = $("olPass").value, server = $("olServer").value.trim();
         if (!login || !password || !server) return toast("Nhập đủ số tài khoản, mật khẩu, máy chủ", true);

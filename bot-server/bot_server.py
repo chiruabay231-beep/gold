@@ -34,7 +34,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "9.7"
+VERSION = "9.8"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -4247,6 +4247,12 @@ class GridBot(TickBot):
             if a is not None:
                 raise ValueError(f"Tài khoản #{a.login} là TÀI KHOẢN THẬT: bot nhồi lệnh chưa test xong nên chỉ chạy trên tài khoản "
                                  "DEMO. Đăng nhập tài khoản demo Exness trên chart rồi bật lại (hoặc dùng 🎮 Chạy thử ảo).")
+        elif body.get("running") and not c["running"] and not body.get("paper", c["paper"]) and not body.get("confirmReal"):
+            # The real account's MT5 (demoOnly off): switched on only with the owner's confirmation of real money.
+            with Mt5.lock:
+                a = self._real_account(Mt5.connect(self.server.config["mt5"]))
+            if a is not None:
+                raise ValueError(f"Tài khoản #{a.login} là TÀI KHOẢN THẬT: xác nhận chạy bot bằng tiền thật trên web rồi bật lại.")
         return TickBot.settings(self, body)
 
     @staticmethod
@@ -5139,12 +5145,16 @@ class Members:
 
 
 class WebAccount:
-    """The website's own MT5 account: a second copy of this server (`--instance web`) on the next port, with
-    its own portable MT5 terminal (terminals/web), its own login, bots and tunnel. The app keeps the main
-    server and its account; a computer that turns "Tài khoản riêng" on talks to the second one."""
+    """The bot's own MT5 account: a copy of this server (`--instance web`) on the next port, with its own portable
+    MT5 terminal (terminals/web), its own login and bots — the demo account the bot is tested on. The chart and the
+    app keep the main server and its account.
 
-    def __init__(self, server):
+    The same with name "real" (`--instance real`, port + 2, terminals/real, "realAccount" in config.json): a third
+    MT5 for a REAL account the owner logs in to run the bot with real money (it alone allows a real account)."""
+
+    def __init__(self, server, name="web", offset=1, key="webAccount", label="MT5 thứ 2 (demo)", real=False):
         self.server = server
+        self.name, self.offset, self.key, self.label, self.real = name, offset, key, label, real
         self.process = None
         self.error = ""
         if self.cfg.get("enabled") and not INSTANCE:
@@ -5152,11 +5162,14 @@ class WebAccount:
 
     @property
     def cfg(self):
-        return self.server.config.setdefault("webAccount", {"enabled": False})
+        return self.server.config.setdefault(self.key, {"enabled": False})
 
     @property
     def port(self):
-        return int(self.server.config.get("port", 8787)) + 1
+        return int(self.server.config.get("port", 8787)) + self.offset
+
+    def _file(self, what):
+        return os.path.join(HERE, f"{self.name}.{what}")
 
     def _local(self, path, body=None, timeout=5):
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=json.dumps(body).encode() if body is not None else None,
@@ -5168,9 +5181,9 @@ class WebAccount:
         """The instance's config: this one's, on the next port, with the web terminal and nothing shared that
         must run once (Telegram, copy trading, members)."""
         main = self.server.config
-        path = os.path.join(HERE, "web.config.json")
+        path = self._file("config.json")
         cfg = read_json(path, {}) or {}
-        clone = clone_terminal("web", main["mt5"])
+        clone = clone_terminal(self.name, main["mt5"])
         self._shortcut(clone)
         exe = getattr(self, "target", None) or clone
         mt5 = dict(cfg.get("mt5") or {})
@@ -5191,22 +5204,28 @@ class WebAccount:
         # The bot's own account: orders allowed (its "Cho phép đặt lệnh từ app" is not on the chart's screen);
         # a real account there is still refused (the grid bot runs on demo only, and allow_real_account is off).
         mt5["trading_enabled"] = True
-        mt5.setdefault("allow_real_account", False)
-        cfg.update({"password": main["password"], "port": self.port, "mt5": mt5, "tunnel": False,
-                    "cloudflared": main.get("cloudflared", ""), "url_relay": "", "telegram": {}, "copy": {}, "members": [],
-                    "webAccount": {"enabled": False}})
+        if self.real:
+            # The real account's MT5: a real account is what it is for; its grid bot is allowed on it (switched on
+            # by the owner only, after a confirmation on the website).
+            mt5["allow_real_account"] = True
+            cfg.setdefault("gridbot", {})["demoOnly"] = False
+        else:
+            mt5.setdefault("allow_real_account", False)
+        cfg.update({"password": main["password"], "port": self.port, "mainPort": int(main.get("port", 8787)), "mt5": mt5,
+                    "tunnel": False, "cloudflared": main.get("cloudflared", ""), "url_relay": "", "telegram": {}, "copy": {},
+                    "members": [], "webAccount": {"enabled": False}, "realAccount": {"enabled": False}})
         write_json(path, cfg)
 
-    @staticmethod
-    def _shortcut(exe):
-        """"MT5 Bot (demo)" on the Windows desktop: opens the second MT5 (the bot's), to log in to a demo account
+    def _shortcut(self, exe):
+        """"MT5 Bot (demo)" / "MT5 Bot (that)" on the Windows desktop: opens the bot's MT5, to log in to its account
         right in it (saved there, the bot's server attaches to it)."""
         if os.name != "nt":
             return
         try:
             desk = os.path.join(os.environ.get("USERPROFILE", ""), "Desktop")
             if os.path.isdir(desk):
-                with open(os.path.join(desk, "MT5 Bot (demo).bat"), "w", encoding="ascii", errors="replace", newline="") as f:
+                name = "MT5 Bot (that).bat" if self.real else "MT5 Bot (demo).bat"
+                with open(os.path.join(desk, name), "w", encoding="ascii", errors="replace", newline="") as f:
                     f.write(f'@echo off\r\nstart "" "{exe}" /portable\r\n')
         except OSError:
             pass
@@ -5244,25 +5263,35 @@ class WebAccount:
         kept = self.cfg.get("terminal")
         if kept and os.path.exists(kept):
             return kept
+        clone = os.path.join(HERE, "terminals", self.name, "terminal64.exe")
+        if self.real:
+            # The real account only ever in its own copy: never an MT5 that happens to be open.
+            return clone
         main = self._main_exe()
         if not main:
             return None
-        clone = os.path.join(HERE, "terminals", "web", "terminal64.exe")
         norm = lambda x: os.path.normcase(os.path.abspath(x))  # noqa: E731
-        others = [x for x in self._running_terminals() if norm(x) not in (norm(main), norm(clone))]
+        # Not the chart's, not this copy, and not the real account's MT5 (its copy or the one it was last on).
+        taken = {norm(main), norm(clone), norm(os.path.join(HERE, "terminals", "real", "terminal64.exe"))}
+        real_kept = (self.server.config.get("realAccount") or {}).get("terminal")
+        if real_kept:
+            taken.add(norm(real_kept))
+        others = [x for x in self._running_terminals() if norm(x) not in taken]
         return others[0] if others else clone
 
     def _remember_demo(self):
-        """Once the bot's MT5 is on a demo account: that terminal and login kept for good (see _pick_terminal)."""
+        """Once the bot's MT5 is on its kind of account (demo; real for the real one): that terminal and login kept
+        for good (see _pick_terminal)."""
         try:
             t = self._local("/mt5/trading", timeout=15)
         except Exception:
             return
         exe = getattr(self, "exe", "")
-        if t.get("login") and t.get("mode") == "demo" and exe and (self.cfg.get("terminal") != exe or self.cfg.get("demoLogin") != t["login"]):
-            self.cfg.update(terminal=exe, demoLogin=t["login"])
+        kind, field = ("real", "realLogin") if self.real else ("demo", "demoLogin")
+        if t.get("login") and t.get("mode") == kind and exe and (self.cfg.get("terminal") != exe or self.cfg.get(field) != t["login"]):
+            self.cfg.update({"terminal": exe, field: t["login"]})
             self.server.save_config()
-            self.server.log(f"🖥️ Tài khoản demo của bot #{t['login']} được ghi nhớ (giữ sau khi khởi động lại / cài lại)")
+            self.server.log(f"🖥️ Tài khoản {'THẬT' if self.real else 'demo'} của bot #{t['login']} được ghi nhớ (giữ sau khi khởi động lại / cài lại)")
 
     def _spawn(self):
         try:
@@ -5271,20 +5300,20 @@ class WebAccount:
         except Exception:
             pass
         self._write_config()
-        args = [sys.executable, os.path.join(HERE, "bot_server.py"), "--instance", "web"]
+        args = [sys.executable, os.path.join(HERE, "bot_server.py"), "--instance", self.name]
         if "--public" in sys.argv:
             args.append("--public")
-        # Its output in web.stderr.log: why it stopped, shown on the website.
-        out = open(os.path.join(HERE, "web.stderr.log"), "w", encoding="utf-8", errors="replace")
+        # Its output in <name>.stderr.log: why it stopped, shown on the website.
+        out = open(self._file("stderr.log"), "w", encoding="utf-8", errors="replace")
         self.process = subprocess.Popen(args, cwd=HERE, creationflags=NO_WINDOW,
                                         stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         out.close()
         self.spawned = time.time()
-        self.server.log(f"🖥️ Tài khoản riêng cho máy tính: đã chạy máy chủ thứ 2 (cổng {self.port})")
+        self.server.log(f"🖥️ {self.label}: đã chạy máy chủ của nó (cổng {self.port})")
 
     def _tail(self):
         try:
-            with open(os.path.join(HERE, "web.stderr.log"), encoding="utf-8", errors="replace") as f:
+            with open(self._file("stderr.log"), encoding="utf-8", errors="replace") as f:
                 lines = [x.strip() for x in f.read().splitlines() if x.strip()]
             return " | ".join(lines[-3:])[-400:]
         except OSError:
@@ -5303,11 +5332,11 @@ class WebAccount:
                         changed = self.process is not None
                         self.target = pick
                         if changed and os.path.normcase(pick) != os.path.normcase(getattr(self, "exe", "") or ""):
-                            self.server.log(f"🖥️ MT5 thứ 2 cho bot: dùng {pick}")
+                            self.server.log(f"🖥️ {self.label} cho bot: dùng {pick}")
                             self.stop()
                 turn += 1
                 if self.process is not None and self.process.poll() is not None:
-                    self.error = f"Máy chủ thứ 2 bị dừng (mã {self.process.returncode}), đang chạy lại: {self._tail() or 'không có thông báo'}"
+                    self.error = f"Máy chủ của {self.label} bị dừng (mã {self.process.returncode}), đang chạy lại: {self._tail() or 'không có thông báo'}"
                     self.process = None
                 if self.process is None:
                     self._spawn()
@@ -5330,7 +5359,7 @@ class WebAccount:
 
     def url(self):
         try:
-            return open(os.path.join(HERE, "web.tunnel.txt"), encoding="utf-8").read().strip()
+            return open(self._file("tunnel.txt"), encoding="utf-8").read().strip()
         except OSError:
             return ""
 
@@ -5351,6 +5380,7 @@ class WebAccount:
                     info = {"mt5": {"connected": False, "error": "đang bận kết nối MT5…"}}
         alive = self.process is not None and self.process.poll() is None
         return {"enabled": bool(self.cfg.get("enabled")), "running": running, "port": self.port, "proxy": True,
+                "name": self.name, "real": self.real, "prefix": "/acct3" if self.real else "/acct2",
                 "url": info.get("url") or (self.url() if running else ""), "info": info, "error": self.error,
                 "terminal": getattr(self, "exe", ""), "alive": alive, "startingFor": round(time.time() - getattr(self, "spawned", time.time())) if alive and not running else 0,
                 "log": "" if running else self._tail()}
@@ -5364,7 +5394,7 @@ class WebAccount:
             threading.Thread(target=self._supervise, daemon=True).start()
         if not on and was:
             self.stop()
-            self.server.log("🖥️ Đã tắt tài khoản riêng cho máy tính")
+            self.server.log(f"🖥️ Đã tắt {self.label}")
         return self.status()
 
 
@@ -5496,6 +5526,8 @@ class BotServer:
         self.tickbot = TickBot(self)
         self.gridbot = GridBot(self)
         self.web_account = WebAccount(self)
+        # The bot on a REAL account, when the owner wants it: a third MT5 of its own (never the chart's).
+        self.real_account = WebAccount(self, "real", 2, "realAccount", "MT5 thứ 3 (tài khoản thật)", real=True)
         self.spreads = SpreadMonitor(self)
         self.telegram = Telegram(self)
         self.tunnel = Tunnel(self) if self.config.get("tunnel") else None
@@ -5833,6 +5865,7 @@ class BotServer:
                     "lastBarTime": self.candles[-1][0] if self.candles else None, "lastPoll": self.last_poll,
                     "error": self.error, "tunnelURL": self.tunnel_url, "startedAt": self.started_at, "instance": INSTANCE,
                     "webAccount": None if INSTANCE else self.web_account.status(),
+                    "realAccount": None if INSTANCE else self.real_account.status(),
                     "account": account, "positions": positions,
                     "telegram": {"configured": bool(self.telegram.token), "linked": bool(self.telegram.chat_id)},
                     "mt5": {"error": Mt5.error, "connected": Mt5.connected, "tradingEnabled":
@@ -5856,6 +5889,11 @@ class BotServer:
                 out["own"] = self.web_account._local("/bots?local=1", timeout=10)
             except Exception as e:
                 out["own"] = {"ok": False, "error": str(e)}
+        if not local and not INSTANCE and self.real_account.cfg.get("enabled"):
+            try:
+                out["real"] = self.real_account._local("/bots?local=1", timeout=10)
+            except Exception as e:
+                out["real"] = {"ok": False, "error": str(e)}
         return out
 
     def close_positions(self, position_id=None):
@@ -5876,7 +5914,7 @@ class BotServer:
         through run.ps1, keeping config.json, state.json and the tunnel address."""
         if INSTANCE:
             # The second copy: the main server updates the files and starts this one again.
-            port = int(self.config.get("port", 8788)) - 1
+            port = int(self.config.get("mainPort") or int(self.config.get("port", 8788)) - 1)
             req = urllib.request.Request(f"http://127.0.0.1:{port}/update", data=b"{}",
                                          headers={"Authorization": "Bearer " + self.config["password"], "Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=240) as r:
@@ -6082,10 +6120,11 @@ def make_handler(server):
             return json.loads(raw.decode() or "{}")
 
         def _proxy(self, body=None):
-            """/acct2/…: the bot's own account (the second copy on port+1) reached through this server, so it
-            needs no tunnel of its own (a free ngrok has one address only). Owner only."""
+            """/acct2/…: the bot's demo account (the second copy on port+1), /acct3/…: its real one (the third, port+2),
+            reached through this server, so they need no tunnel of their own. Owner only."""
+            acct = server.real_account if self.path.startswith("/acct3") else server.web_account
             rest = self.path[len("/acct2"):] or "/"
-            req = urllib.request.Request(f"http://127.0.0.1:{server.web_account.port}{rest}",
+            req = urllib.request.Request(f"http://127.0.0.1:{acct.port}{rest}",
                                          data=json.dumps(body).encode() if body is not None else None,
                                          headers={"Authorization": "Bearer " + server.config["password"],
                                                   "Content-Type": "application/json"})
@@ -6095,7 +6134,7 @@ def make_handler(server):
             except urllib.error.HTTPError as e:
                 code, data = e.code, e.read()
             except Exception:
-                return self._send(503, {"ok": False, "error": "Tài khoản riêng của bot chưa chạy (đang khởi động hoặc đang tắt)"})
+                return self._send(503, {"ok": False, "error": f"{acct.label} của bot chưa chạy (đang khởi động hoặc đang tắt)"})
             self._send_bytes(code, data)
 
         def do_GET(self):
@@ -6107,7 +6146,7 @@ def make_handler(server):
             who = self._authorized(path)
             if not who:
                 return
-            if who is True and not INSTANCE and path.startswith("/acct2/"):
+            if who is True and not INSTANCE and path.startswith(("/acct2/", "/acct3/")):
                 return self._proxy()
             try:
                 if isinstance(who, dict):
@@ -6152,6 +6191,8 @@ def make_handler(server):
                                                                           float((params.get("to") or [str(now())])[0])))
                 if path == "/webacct":
                     return self._send(200, server.web_account.status())
+                if path == "/realacct":
+                    return self._send(200, server.real_account.status())
                 if path == "/bots":
                     return self._send(200, server.bots(local=(params.get("local") or [""])[0] == "1"))
                 if path == "/status":
@@ -6217,7 +6258,7 @@ def make_handler(server):
             who = self._authorized(path)
             if not who:
                 return
-            if who is True and not INSTANCE and path.startswith("/acct2/"):
+            if who is True and not INSTANCE and path.startswith(("/acct2/", "/acct3/")):
                 try:
                     body = self._body()
                 except Exception as e:
@@ -6244,6 +6285,10 @@ def make_handler(server):
                     if INSTANCE:
                         raise ValueError("Bật / tắt ở máy chủ chính")
                     return self._send(200, server.web_account.settings(body))
+                if path == "/realacct":
+                    if INSTANCE:
+                        raise ValueError("Bật / tắt ở máy chủ chính")
+                    return self._send(200, server.real_account.settings(body))
                 if path == "/shutdown" and INSTANCE:
                     self._send(200, {"ok": True})
                     server.save_state()

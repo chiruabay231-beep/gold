@@ -25,7 +25,6 @@ struct BotLedgerView: View {
     @State private var periodKey = ""
     @State private var periodAt = Date.distantPast
 
-    private var useOwn: Bool { live.useOwn }
     private var book: BotBook? { live.book }
 
     var body: some View {
@@ -35,14 +34,12 @@ struct BotLedgerView: View {
                     Label(error, systemImage: "wifi.exclamationmark").font(.footnote).foregroundColor(.orange)
                         .frame(maxWidth: .infinity, alignment: .leading).botCard()
                 }
-                if ledger?.own != nil {
-                    Picker("Tài khoản", selection: Binding(get: { live.showOwn }, set: { live.showOwn = $0 })) {
-                        Text("MT5 thứ 2 (bot)").tag(true)
-                        Text("Tài khoản chart").tag(false)
-                    }
-                    .pickerStyle(.segmented)
-                    .onChange(of: live.showOwn) { _, _ in chart = nil; live.account = nil; Task { await live.refresh(force: true); await load() } }
+                Picker("Tài khoản", selection: Binding(get: { live.showReal }, set: { live.showReal = $0 })) {
+                    Text("Demo (MT5 thứ 2)").tag(false)
+                    Text("Tài khoản thật").tag(true)
                 }
+                .pickerStyle(.segmented)
+                .onChange(of: live.showReal) { _, _ in chart = nil; live.account = nil; periodKey = ""; Task { await live.refresh(force: true); await load() } }
                 if let book {
                     header(book)
                     chartCard(book)
@@ -51,7 +48,9 @@ struct BotLedgerView: View {
                     analysis(book)
                     history(book)
                 } else if ledger != nil {
-                    Text("Bot nhồi lệnh chưa được cài trên máy chủ: chỉnh và bật ở web (tab Bot).")
+                    Text(live.showReal
+                         ? (live.slot?.error.map { "Tài khoản thật: \($0)" } ?? "Chưa có tài khoản thật cho bot. Trên web → tab Bot → ô \"💰 Tài khoản thật\": bật MT5 thứ 3, đăng nhập tài khoản thật rồi bật bot (web hỏi xác nhận tiền thật).")
+                         : (live.slot?.error.map { "Tài khoản demo: \($0)" } ?? "Chưa có tài khoản demo cho bot. Trên web → tab Bot → ô \"🧪 Demo\": bật MT5 thứ 2 và đăng nhập demo Exness."))
                         .font(.footnote).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading).botCard()
                 } else if error == nil {
                     ProgressView("Đang tải…").frame(maxWidth: .infinity).botCard()
@@ -103,7 +102,7 @@ struct BotLedgerView: View {
                     Text("Tài khoản ảo của bot").font(.caption).foregroundColor(.secondary)
                 } else if let a = account, let login = a.login {
                     tag(a.mode == "real" ? "THẬT" : "DEMO", a.mode == "real" ? .red : .green)
-                    Text("#\(String(login))\(a.server.map { " · " + $0 } ?? "")\(useOwn ? " · MT5 thứ 2" : " · tài khoản chart")")
+                    Text("#\(String(login))\(a.server.map { " · " + $0 } ?? "")\(live.showReal ? " · MT5 thứ 3" : " · MT5 thứ 2")")
                         .font(.caption).foregroundColor(.secondary).lineLimit(1)
                 } else {
                     Text("Đang đọc tài khoản…").font(.caption).foregroundColor(.secondary)
@@ -853,6 +852,8 @@ struct BotLedger: Decodable {
     var stop: ServerBot?
     var strategy: StrategyBot?
     var own: OwnLedger?
+    /// The bot on the real account's MT5 (the third), server 9.8+.
+    var real: OwnLedger?
 
     /// The grid ("nhồi lệnh") bot only: the other bots are gone from the app and the website.
     var books: [BotBook] {

@@ -13,19 +13,23 @@ final class BotLive {
     var ledger: BotLedger?
     var account: BotAccount?
     var error: String?
-    /// The bot's own account (the second MT5, an Exness demo while it is tested) first when there is one.
-    var showOwn = true
+    /// Which account's bot is shown: the demo one (the second MT5) or the real one (the third MT5, a real account
+    /// logged in for the bot). The chart's own account is never the bot's.
+    var showReal = UserDefaults.standard.bool(forKey: "bot.showReal") {
+        didSet { UserDefaults.standard.set(showReal, forKey: "bot.showReal") }
+    }
 
-    var useOwn: Bool { showOwn && ledger?.own != nil }
-    /// Requests to the bot's own account go through the main server.
-    var prefix: String { useOwn ? "/acct2" : "" }
+    /// The picked account's bots, as the main server relays them.
+    var slot: OwnLedger? { showReal ? ledger?.real : ledger?.own }
+    /// Requests to the bot's account go through the main server.
+    var prefix: String { showReal ? "/acct3" : "/acct2" }
 
     @ObservationIgnored private var running = false
     @ObservationIgnored private var ledgerAt = Date.distantPast
 
     /// The grid bot as last read, its positions' P/L from the account read every 2 s.
     var book: BotBook? {
-        guard var b = ((useOwn ? ledger?.own?.books : ledger?.books) ?? []).first else { return nil }
+        guard var b = (slot?.books ?? []).first else { return nil }
         b.positions = withLiveProfits(b.positions)
         return b
     }

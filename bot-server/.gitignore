@@ -15,6 +15,7 @@ drawings.json
 tickbot_paper.json
 gridbot_paper.json
 web.*
+real.*
 terminals/
 gridbot_notes.json
 tickbot_notes.json
