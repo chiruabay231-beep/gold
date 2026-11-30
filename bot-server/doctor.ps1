@@ -160,7 +160,13 @@ if ($Tailscale) {
     # The server that knows the Tailscale mode (10.0+), fetched here: the website cannot update it while it is unreachable.
     $new = Join-Path $Dir "bot_server.py.new"
     try {
-        Invoke-WebRequest "https://raw.githubusercontent.com/chiruabay231-beep/gold/claude/ios-backtest-custom-indicators-jptyoz/bot-server/bot_server.py" -OutFile $new -UseBasicParsing -ErrorAction Stop
+        try {
+            Invoke-WebRequest "https://raw.githubusercontent.com/chiruabay231-beep/gold/claude/ios-backtest-custom-indicators-jptyoz/bot-server/bot_server.py" -OutFile $new -UseBasicParsing -ErrorAction Stop
+        } catch {
+            # raw.githubusercontent.com busy (503 Backend.max_conn…): the same file through GitHub's API.
+            Invoke-WebRequest "https://api.github.com/repos/chiruabay231-beep/gold/contents/bot-server/bot_server.py?ref=claude/ios-backtest-custom-indicators-jptyoz" `
+                -Headers @{ Accept = "application/vnd.github.raw" } -OutFile $new -UseBasicParsing -ErrorAction Stop
+        }
         if ((Get-Content $new -Raw -Encoding UTF8) -match 'tunnel_mode') { Move-Item $new (Join-Path $Dir "bot_server.py") -Force; Ok "Đã cập nhật máy chủ bot (bản có Tailscale)" }
         else { Remove-Item $new -Force; Bad "Bản máy chủ tải về chưa có Tailscale: chờ vài phút rồi chạy lại lệnh này" }
     } catch { Bad "Không tải được bản máy chủ mới: $($_.Exception.Message)" }
