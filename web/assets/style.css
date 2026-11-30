@@ -1347,3 +1347,7 @@ html[data-theme="light"] .fav-bar .fav-sep { background: linear-gradient(180deg,
 .spread-panel .sp-verdict { padding: 8px 10px; border-radius: 9px; font-size: 13px; }
 .spread-panel .sp-verdict.ok { background: rgba(20,184,138,.1); }
 .spread-panel .sp-verdict.bad { background: rgba(240,69,90,.1); }
+
+/* "Màu chữ" on the drawing bar: an A underlined in the text's colour. */
+.db-txt { display: inline-block; font: 700 14px/1 var(--font); padding: 0 2px 2px; border-bottom: 3px solid currentColor; min-width: 12px; text-align: center; }
+.db-menu-title { font: 600 12px/1.2 var(--font); color: var(--muted); padding: 2px 4px 6px; }

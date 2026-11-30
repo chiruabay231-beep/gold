@@ -7342,6 +7342,7 @@
           <button type="button" data-p="color" class="db-pick" title="Màu"><span class="db-dot" style="background:${esc(cur.color)}"></span>${BAR_ICON.chev}</button>
           <button type="button" data-p="width" class="db-pick" title="Độ dày">${linePreview(cur.width, "solid")}<span class="db-px">${cur.width}</span>${BAR_ICON.chev}</button>
           <button type="button" data-p="style" class="db-pick" title="Kiểu nét">${linePreview(1.5, cur.style)}${BAR_ICON.chev}</button>
+          ${cur.tool === "brush" ? "" : `<button type="button" data-p="textColor" class="db-pick" title="Màu chữ"><span class="db-txt" style="border-bottom-color:${esc(cur.textColor || cur.color)}">A</span>${BAR_ICON.chev}</button>`}
           ${pos ? `<span class="db-sep"></span><span class="rr">R:R <b>${cur.rr}</b></span>` : ""}
           <span class="db-sep"></span>
           <button type="button" data-a="tpl" title="Bản mẫu vẽ">${BAR_ICON.tpl}</button>
@@ -7411,9 +7412,11 @@
       const d = this.drawings, cur = d && d.current;
       if (!cur) return;
       const menu = $("ctxMenu");
-      if (kind === "color") {
-        menu.innerHTML = `<div class="db-palette">${DRAW_PALETTE.map((c) => `<button type="button" data-v="${c}" class="${c.toLowerCase() === String(cur.color).toLowerCase() ? "on" : ""}" style="background:${c}" title="${c}"></button>`).join("")}</div>
-          <label class="db-custom"><input type="color" value="${esc(String(cur.color).slice(0, 7))}"> Màu khác…</label>`;
+      if (kind === "color" || kind === "textColor") {
+        // The drawing's colour, or its text's ("Màu chữ": the label on it, e.g. "LO.L" in a box).
+        const now = String((kind === "textColor" ? cur.textColor || cur.color : cur.color) || "#787b86");
+        menu.innerHTML = `${kind === "textColor" ? '<div class="db-menu-title">Màu chữ</div>' : ""}<div class="db-palette">${DRAW_PALETTE.concat(kind === "textColor" ? ["#000000"] : []).map((c) => `<button type="button" data-v="${c}" class="${c.toLowerCase() === now.toLowerCase() ? "on" : ""}" style="background:${c}" title="${c}"></button>`).join("")}</div>
+          <label class="db-custom"><input type="color" value="${esc(now.slice(0, 7))}"> Màu khác…</label>`;
       } else if (kind === "width") {
         menu.innerHTML = `<div class="db-list">${[0.5, 1, 1.5, 2, 3, 4].map((w) => `<button type="button" data-v="${w}" class="${w === cur.width ? "on" : ""}">${linePreview(w, "solid")}<span>${w}px</span></button>`).join("")}</div>`;
       } else {
