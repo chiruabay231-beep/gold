@@ -34,7 +34,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "9.8"
+VERSION = "9.9"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -1383,8 +1383,9 @@ class Mt5Account:
         sec = int(sec)
         if sec not in (1, 2, 3, 5, 10, 15, 20, 30):
             raise ValueError("Khung giây: 1, 2, 3, 5, 10, 15, 20 hoặc 30 giây")
-        count = max(10, min(int(count), 2000))
-        span = min(count * sec, 6 * 3600)
+        # Up to a day of ticks (15s: 5760 bars, 30s: 2880), enough to look back and compare.
+        count = max(10, min(int(count), 6000))
+        span = min(count * sec, 24 * 3600)
         utc = datetime.timezone.utc
         with Mt5.lock:
             mt5 = self._mt5()

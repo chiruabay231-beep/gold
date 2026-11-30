@@ -933,6 +933,9 @@
     return null;
   }
 
+  /** Second bars to load: a day of them (15s: 5760, 30s: 2880), for looking back and comparing. */
+  const secCount = (interval) => Math.min(6000, Math.round(86400 / (TF_SECONDS[interval] || 15)));
+
   /** The spread in points, as MT5 shows it. */
   const spreadText = (bid, ask, digits) => (bid != null && ask != null ? String(Math.round((ask - bid) * Math.pow(10, digits))) : "");
 
@@ -5920,7 +5923,7 @@
       const extra = before ? `&before=${before}` : "";
       // Second bars (15s, 30s…): built by the server from MT5's own ticks (server 8.7+).
       if (this.owner && isSecTF(this.interval) && !this.noSecBars) {
-        return `/mt5/secbars?symbol=${encodeURIComponent(this.symbol)}&sec=${TF_SECONDS[this.interval]}&count=${Math.min(2000, count)}${extra}`;
+        return `/mt5/secbars?symbol=${encodeURIComponent(this.symbol)}&sec=${TF_SECONDS[this.interval]}&count=${before ? Math.min(6000, count) : secCount(this.interval)}${extra}`;
       }
       return this.owner
         ? `/mt5/candles?symbol=${encodeURIComponent(this.symbol)}&interval=${this.interval}&count=${count}${extra}`
@@ -11041,10 +11044,17 @@
       this.renderDrawBar();
     },
 
+    /** The second symbol's second bars from the owner's MT5 (as the main chart's), not Binance's short history. */
+    cmpSecMT5() { return isSecTF(this.interval) && this.owner && !this.noSecBars && this.source === "exness"; },
+
     allDrawings() { return [this.drawingsMain, this.drawings2].concat((this.panes || []).map((p) => p.drawings)).filter(Boolean); },
 
     cmpPath(count, before) {
       const extra = before ? `&before=${before}` : "";
+      // Second bars of the second symbol from MT5's ticks too (server 8.7+), as many as the main chart's.
+      if (this.cmpSecMT5()) {
+        return `/mt5/secbars?symbol=${encodeURIComponent(this.cmpSymbol())}&sec=${TF_SECONDS[this.interval]}&count=${count > 100 && !before ? secCount(this.interval) : Math.min(6000, count)}${extra}`;
+      }
       return this.owner
         ? `/mt5/candles?symbol=${encodeURIComponent(this.cmpSymbol())}&interval=${this.interval}&count=${count}${extra}`
         : `/member/candles?symbol=compare&interval=${this.interval}&count=${count}${extra}`;
@@ -11060,8 +11070,8 @@
       if (!show2 && !this.smtWanted()) { this.cmpBars = []; this.cmpView = null; this.computeSMT(); return; }
       const token = (this.cmpToken = (this.cmpToken || 0) + 1);
       let name = this.cmpSymbol(), digits = 2, live = false, quote = {}, bars = [], feed = null;
-      if (isSecTF(this.interval)) {
-        // Second bars of the related market from Binance as well.
+      if (isSecTF(this.interval) && !this.cmpSecMT5()) {
+        // Second bars of the related market from Binance as well (a member, or a server without MT5 second bars).
         const market = binanceMarket(name);
         if (market) {
           feed = new SecondFeed(market, TF_SECONDS[this.interval]);

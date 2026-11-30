@@ -195,7 +195,7 @@ final class LiveMarket {
         comparisonSymbol = target
         let source = self.source, interval = self.interval, market = binanceMarket
         comparisonTask = Task { [weak self] in
-            var count = 1000
+            var count = interval.isSeconds ? Self.secondBars(interval) : 1000
             while !Task.isCancelled {
                 do {
                     let bars: [Candle]
@@ -495,7 +495,7 @@ final class LiveMarket {
                     // Second bars come from the server too, built from MT5's own ticks (the broker's price).
                     let first: (candles: [Candle], bid: Double?, ask: Double?, symbol: String)
                     do {
-                        first = try await client.mt5History(symbol: symbol, interval: interval, count: interval.isSeconds ? 600 : 1000)
+                        first = try await client.mt5History(symbol: symbol, interval: interval, count: interval.isSeconds ? Self.secondBars(interval) : 1000)
                     } catch let failure as RemoteBotClient.ServerError where failure.code == 404 && interval.isSeconds {
                         noSecondBars = true
                         continue
@@ -561,6 +561,9 @@ final class LiveMarket {
         }
         return nil
     }
+
+    /// Second bars to load: a day of them (15s: 5760, 30s: 2880), for looking back and comparing (server 9.9+).
+    static func secondBars(_ interval: BinanceClient.Interval) -> Int { min(6000, Int((86_400 / interval.seconds).rounded())) }
 
     /// The server has no second bars of its own (before 8.7): they come from Binance then.
     @ObservationIgnored private var noSecondBars = false
