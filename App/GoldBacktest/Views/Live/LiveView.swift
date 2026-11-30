@@ -94,7 +94,7 @@ struct LiveView: View {
     @AppStorage(VoiceSettings.keepAwakeKey) private var keepAwake = false
     @State private var settingsDrawing: Drawing?
 
-    @State private var viewport = ChartViewport()
+    @State private var viewport = ChartViewport.live
     @State private var showSymbolPicker = false
     @State private var showDrawingBar = false
     /// The "Bản vẽ" sheet with every drawing tool.
@@ -1297,13 +1297,13 @@ struct LiveView: View {
         } else {
             orderTicket = nil
             replay.begin(candles: market.candles, symbolKey: market.symbolKey, trader: trader)
-            viewport = ChartViewport()
+            viewport = .live
         }
     }
 
     private func endReplay() {
         guard let account = replay.end() else { return }
-        viewport = ChartViewport()
+        viewport = .live
         let trades = account.history
         guard !trades.isEmpty || !account.positions.isEmpty else { return }
         let wins = trades.filter { $0.profit > 0 }.count
@@ -1322,7 +1322,7 @@ struct LiveView: View {
             replayResume = ReplayResume(time: replay.isPicking ? nil : replay.currentTime(barSeconds: market.interval.seconds),
                                         interval: interval)
         }
-        viewport = ChartViewport()
+        viewport = .live
         market.select(interval: interval)
     }
 
@@ -1344,7 +1344,7 @@ struct LiveView: View {
             }
         }
         replay.switchTimeframe(candles: market.candles, until: resume.time, barSeconds: resume.interval.seconds)
-        viewport = ChartViewport()
+        viewport = .live
         replayResume = nil
     }
     private var currentDecimals: Int { priceDecimals ?? CandleChart.decimals(for: currentPrice) }
@@ -2311,7 +2311,7 @@ struct LiveView: View {
         let cleaned = WatchItem.clean(symbol, source: source)
         guard !cleaned.isEmpty else { return }
         if replay.isActive { endReplay() }
-        viewport = ChartViewport()
+        viewport = .live
         selectedDrawingID = nil
         // MT5 second bars come from Binance, which has gold, silver and crypto only: else 1m.
         let noSeconds = source == .mt5 && market.interval.isSeconds && LiveMarket.binanceFeed(for: cleaned) == nil
@@ -2325,7 +2325,7 @@ struct LiveView: View {
             return
         }
         if replay.isActive { endReplay() }
-        viewport = ChartViewport()
+        viewport = .live
         selectedDrawingID = nil
         market.select(source: .oanda, symbol: instrument)
     }

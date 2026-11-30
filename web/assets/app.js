@@ -6194,23 +6194,38 @@
     /** New bars (another timeframe or symbol), shown from the newest one. */
     /** A comfortable zoom for this chart's width: about 100 bars across (not a crowd of tiny candles). */
     comfortSpacing(el) {
+      // About 75 bars across (as TradingView opens a chart): candles easy to read, not a thin comb.
       const w = (el || $("chart")).clientWidth || 800;
-      return Math.max(5, Math.min(12, Math.round(w / 100)));
+      return Math.max(6, Math.min(24, Math.round(w / 75)));
+    },
+    /** The empty room after the newest candle, in bars: about 28 % of the chart's width (room for labels,
+     *  drawings' text and the price to move into). */
+    comfortOffset(el) {
+      const w = (el || $("chart")).clientWidth || 800;
+      return Math.max(6, Math.round(w * 0.28 / this.comfortSpacing(el)));
     },
 
     showFresh(bars) {
       // At once, before and after the new data: the old timeframe's scroll would otherwise land on the
       // first bars and start a fetch of older ones that keeps it there.
       const ts = this.chart.timeScale();
-      // The first load of the page: a comfortable zoom (later loads keep the zoom picked by hand).
-      if (!this.zoomSet) { this.zoomSet = true; ts.applyOptions({ barSpacing: this.comfortSpacing() }); }
-      this.chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.12, bottom: 0.12 } });
-      ts.scrollToPosition(8, false);
+      // Another timeframe or symbol (and the page's first load): the same view every time — about 75 bars
+      // across, the newest ~70 % of the way, the candles filling the height; reloading the same one keeps
+      // the zoom picked by hand.
+      const viewKey = `${this.symbol || "member"}|${this.interval}`;
+      if (viewKey !== this.viewKey) {
+        this.viewKey = viewKey;
+        this.viewOffset = this.comfortOffset();
+        ts.applyOptions({ barSpacing: this.comfortSpacing(), rightOffset: this.viewOffset });
+      }
+      const offset = this.viewOffset ?? 8;
+      this.chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.1, bottom: 0.1 } });
+      ts.scrollToPosition(offset, false);
       this.olderHold = performance.now() + 800;
       // The price scale follows the new bars (a hand-set range would keep the old symbol's prices).
       this.chart.priceScale("right").applyOptions({ autoScale: true });
       this.series.setData(bars.map(shown));
-      ts.scrollToPosition(8, false);
+      ts.scrollToPosition(offset, false);
     },
 
     /** 5s / 10s / 15s: Binance bars (MT5 has none under a minute); orders still go to MT5 at its own price. */
@@ -7137,9 +7152,10 @@
     resetChart() {
       const ts = this.chart.timeScale();
       ts.resetTimeScale();
-      ts.applyOptions({ barSpacing: this.comfortSpacing(), rightOffset: 8 });
+      this.viewOffset = this.comfortOffset();
+      ts.applyOptions({ barSpacing: this.comfortSpacing(), rightOffset: this.viewOffset });
       // The candles in the middle of the chart, a little room above and below.
-      this.chart.priceScale("right").applyOptions({ autoScale: true, scaleMargins: { top: 0.12, bottom: 0.12 } });
+      this.chart.priceScale("right").applyOptions({ autoScale: true, scaleMargins: { top: 0.1, bottom: 0.1 } });
       ts.scrollToRealTime();
     },
 
@@ -10942,7 +10958,7 @@
         menu.querySelectorAll("button").forEach((b) => (b.onclick = () => {
           this.closeMenu();
           const k = b.dataset.k;
-          if (k === "reset") { const ts = this.chart2.timeScale(); ts.resetTimeScale(); ts.applyOptions({ barSpacing: this.comfortSpacing($("chart2")), rightOffset: 8 }); this.chart2.priceScale("right").applyOptions({ autoScale: true, scaleMargins: { top: 0.12, bottom: 0.12 } }); ts.scrollToRealTime(); }
+          if (k === "reset") { const ts = this.chart2.timeScale(); ts.resetTimeScale(); ts.applyOptions({ barSpacing: this.comfortSpacing($("chart2")), rightOffset: this.comfortOffset($("chart2")) }); this.chart2.priceScale("right").applyOptions({ autoScale: true, scaleMargins: { top: 0.12, bottom: 0.12 } }); ts.scrollToRealTime(); }
           if (k === "tools") this.drawSheet();
           if (k === "drawSettings") this.drawingSettings(this.drawings2.current);
           if (k === "drawDel" && this.drawings2.current) this.drawings2.remove(this.drawings2.current.id);

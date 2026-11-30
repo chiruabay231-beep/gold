@@ -389,7 +389,7 @@ struct BotLiveChart: View {
     var quote: BotLive.Quote? = nil
     @AppStorage("live.theme") private var themeName = "tradingView"
     @AppStorage(ChartBackground.key) private var chartBackgroundJSON = ""
-    @State private var viewport = ChartViewport()
+    @State private var viewport = ChartViewport.live
 
     var body: some View {
         var bars = data.candles.compactMap { r -> Candle? in

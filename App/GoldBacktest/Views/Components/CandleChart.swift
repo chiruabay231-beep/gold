@@ -62,6 +62,10 @@ struct ChartTheme: Equatable {
 /// Which part of the history is visible. `rightOffset` is how many bars
 /// the view is scrolled back from the latest bar (0 = follows live data).
 struct ChartViewport: Equatable {
+    /// The Live chart's view on a new timeframe or symbol (as TradingView / the website open one): about 75 bars
+    /// across, the newest ~70 % of the way with room after it.
+    static let live = ChartViewport(visibleCount: 75, rightOffset: 0, rightPadding: 21)
+
     var visibleCount: Double = 80
     var rightOffset: Double = 0
     /// Empty space after the last candle, in bars.
@@ -595,20 +599,11 @@ struct CandleChart: View {
             low = min(low, candles[i].low)
             high = max(high, candles[i].high)
         }
-        let candleLow = low, candleHigh = high
-        for line in overlays where !line.isHorizontal && !line.axisLabel {
-            for i in range where i < line.values.count {
-                let v = line.values[i]
-                // Skip lines far from price (e.g. a 0/1 flag) so candles stay readable.
-                if v.isFinite, v > candleLow * 0.8, v < candleHigh * 1.2 {
-                    low = min(low, v)
-                    high = max(high, v)
-                }
-            }
-        }
+        // The candles alone set the scale (as on the website): an average far from price (an EMA 200 after a
+        // run) no longer stretches it and squeezes the candles into a corner; it is drawn as far as it shows.
         if !low.isFinite || !high.isFinite { low = 0; high = 1 }
         if low == high { low -= 1; high += 1 }
-        let pad = (high - low) * 0.08
+        let pad = (high - low) * 0.1
         return Scale(start: start, barWidth: barWidth, low: low - pad, high: high + pad, plot: layout.plot)
     }
 
@@ -2722,7 +2717,7 @@ struct CandleChart: View {
             menuButton("Đặt lại biểu đồ", systemImage: "arrow.counterclockwise") {
                 viewport.manualPriceRange = nil
                 viewport.rightOffset = 0
-                viewport.visibleCount = ChartViewport().visibleCount
+                viewport.visibleCount = viewport.rightPadding > 10 ? ChartViewport.live.visibleCount : ChartViewport().visibleCount
             }
             Divider()
             menuButton("Về nến mới nhất", systemImage: "arrow.right.to.line") {
