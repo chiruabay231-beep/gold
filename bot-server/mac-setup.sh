@@ -100,7 +100,9 @@ if [ -x "$VMRUN" ]; then
   if [ -n "$VMX" ]; then
     echo "==> VMware: tự bật máy ảo khi đăng nhập Mac ($VMX)"
     # On another disk (e.g. an external SSD): after a power cut it may mount a little after login, so the
-    # agent waits for the virtual machine's file (up to 10 minutes) before starting it.
+    # agent waits for the virtual machine's file (up to 10 minutes) before starting it. A power cut also leaves
+    # VMware's lock files (*.lck) beside the machine, and VMware then refuses to start it ("in use"): they are
+    # removed first when VMware does not list the machine as running; the start is tried up to 5 times.
     case "$VMX" in /Volumes/*) echo "    (máy ảo ở ổ ngoài: chờ ổ gắn xong rồi mới bật — để ổ luôn cắm vào Mac)";; esac
     xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
     VMRUN_XML=$(xml "$VMRUN"); VMX_XML=$(xml "$VMX")
@@ -111,7 +113,7 @@ if [ -x "$VMRUN" ]; then
 <dict>
   <key>Label</key><string>com.goldbot.vmware</string>
   <key>ProgramArguments</key>
-  <array><string>/bin/sh</string><string>-c</string><string>i=0; while [ ! -f "\$2" ]; do i=\$((i+1)); [ \$i -gt 120 ] &amp;&amp; break; sleep 5; done; sleep 5; exec "\$1" -T fusion start "\$2" gui</string><string>sh</string><string>$VMRUN_XML</string><string>$VMX_XML</string></array>
+  <array><string>/bin/sh</string><string>-c</string><string>i=0; while [ ! -f "\$2" ]; do i=\$((i+1)); [ \$i -gt 120 ] &amp;&amp; break; sleep 5; done; sleep 5; if ! "\$1" list 2&gt;/dev/null | grep -qF "\$2"; then d=\$(dirname "\$2"); rm -rf "\$d"/*.lck 2&gt;/dev/null; fi; n=0; until "\$1" -T fusion start "\$2" gui; do n=\$((n+1)); [ \$n -ge 5 ] &amp;&amp; break; sleep 30; done</string><string>sh</string><string>$VMRUN_XML</string><string>$VMX_XML</string></array>
   <key>RunAtLoad</key><true/>
 </dict>
 </plist>
