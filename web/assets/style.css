@@ -1370,3 +1370,7 @@ html[data-theme="light"] .fav-bar button.on { color: #9a6a00; background: rgba(2
 .fav-bar button { width: 32px; height: 32px; border-radius: 7px; }
 .fav-bar button svg { width: 21px; height: 21px; stroke-width: 1.25; }
 @media (max-width: 640px) { .fav-bar button { width: 34px; height: 34px; } }
+
+/* "Tự ngang / Giữ xiên" on the drawing bar: one tap to switch. */
+.db-level { font: 600 12px/1 var(--font); padding: 0 8px; white-space: nowrap; }
+.db-level.on { color: var(--gold); }

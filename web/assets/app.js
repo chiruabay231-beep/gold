@@ -7450,6 +7450,7 @@
           <button type="button" data-p="width" class="db-pick" title="Độ dày">${linePreview(cur.width, "solid")}<span class="db-px">${cur.width}</span>${BAR_ICON.chev}</button>
           <button type="button" data-p="style" class="db-pick" title="Kiểu nét">${linePreview(1.5, cur.style)}${BAR_ICON.chev}</button>
           ${cur.tool === "brush" ? "" : `<button type="button" data-p="textColor" class="db-pick" title="Màu chữ"><span class="db-txt" style="border-bottom-color:${esc(cur.textColor || cur.color)}">A</span>${BAR_ICON.chev}</button>`}
+          ${["trendLine", "trendRay", "arrow"].includes(cur.tool) ? `<button type="button" data-a="level" class="db-level ${cur.autoLevel !== false ? "on" : ""}" title="${cur.autoLevel !== false ? "Đang TỰ NẰM NGANG khi kéo gần ngang — bấm để giữ xiên" : "Đang GIỮ XIÊN như kéo — bấm để tự nằm ngang khi gần ngang"}">${cur.autoLevel !== false ? "⟷ Tự ngang" : "⟋ Giữ xiên"}</button>` : ""}
           ${pos ? `<span class="db-sep"></span><span class="rr">R:R <b>${cur.rr}</b></span>` : ""}
           <span class="db-sep"></span>
           <button type="button" data-a="tpl" title="Bản mẫu vẽ">${BAR_ICON.tpl}</button>
@@ -7468,6 +7469,11 @@
           if (a === "del") d.remove(d.selected);
           if (a === "x") { d.selected = null; d.update(); }
           if (a === "lock") d.restyle({ locked: !d.current.locked });
+          if (a === "level") {
+            const on = d.current.autoLevel === false;
+            d.restyle({ autoLevel: on });
+            toast(on ? "Đường kéo gần ngang sẽ tự nằm ngang" : "Đường giữ xiên đúng như kéo (cũng áp dụng cho đường vẽ sau)");
+          }
           if (a === "settings") this.drawingSettings(d.current);
           if (a === "tpl") { this.templateMenu(b, d, d.current); return; }
           if (a === "tplNext") { this.nextTemplateMenu(b, d); return; }
