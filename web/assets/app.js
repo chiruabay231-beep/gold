@@ -2892,6 +2892,18 @@
       this.draftDist = { risk: sl != null && p != null ? Math.abs(p - sl) : 0, reward: tp != null && p != null ? Math.abs(tp - p) : 0 };
     },
 
+    /** A pending order at `price` from the chart's menu: the order box's lot, no SL / TP (dragged on after). */
+    async quickPending(side, price, kind) {
+      if (this.replay) return toast("Thoát replay để đặt lệnh chờ", true);
+      const body = { symbol: this.symbol, side, type: "pending", price, lots: this.lots(), stop: null, target: null };
+      const name = `${side === "long" ? "MUA" : "BÁN"} ${kind} ${body.lots} @ ${fmt(price, this.digits)}`;
+      try {
+        await this.call("/mt5/order", body);
+        toast(`Đã đặt ${name} — kéo đường lệnh để thêm SL / TP`);
+        this.refresh();
+      } catch (e) { toast(`Không đặt được ${name}: ${plain(e.message)}`, true); }
+    },
+
     async pendingOrder(button) {
       if (this.replay) return toast("Replay chỉ có lệnh thị trường (BUY/SELL trên thanh replay)", true);
       const price = num($("pPrice").value);
@@ -7238,7 +7250,16 @@
       if (idx != null && !this.replay) items.push(["replay", "⏮ Replay từ nến này"]);
       if (this.replay) items.push(["exitReplay", "✕ Thoát replay"]);
       if (p != null) items.push(["hline", `— Vẽ đường ngang tại ${fmt(p, this.digits)}`]);
-      if (p != null && this.owner && !this.replay) items.push(["pending", `⏳ Lệnh chờ tại ${fmt(p, this.digits)}`]);
+      if (p != null && this.owner && !this.replay) {
+        // As TradingView: a LIMIT / STOP at the price under the pointer, one click (the lot of the order box,
+        // no SL / TP — they are dragged onto its lines after). Below the price: buy limit / sell stop; above it:
+        // sell limit / buy stop.
+        const ref = this.ask != null ? (this.ask + (this.bid ?? this.ask)) / 2 : (this.bars.length ? this.bars[this.bars.length - 1].close : p);
+        const lot = this.lots().toFixed(2), at = fmt(p, this.digits);
+        if (p < ref) items.push(["buyLimit", `🟢 Mua Limit ${lot} tại ${at}`], ["sellStop", `🔴 Bán Stop ${lot} tại ${at}`]);
+        else items.push(["sellLimit", `🔴 Bán Limit ${lot} tại ${at}`], ["buyStop", `🟢 Mua Stop ${lot} tại ${at}`]);
+        items.push(["pending", `⏳ Lệnh chờ có SL / TP tại ${at}…`]);
+      }
       if (p != null && !this.replay) items.push(["alert", `🔔 Cảnh báo khi giá chạm ${fmt(p, this.digits)}`]);
       const zone = this.drawings && this.drawings.current ? this.zoneOf(this.drawings.current) : null;
       if (zone && !this.replay) items.push(["alertZone", `🔔 Cảnh báo khi giá vào vùng ${fmt(zone.bottom, this.digits)} – ${fmt(zone.top, this.digits)}`]);
@@ -7264,6 +7285,7 @@
         if (k === "alert") this.addAlert({ kind: "price", price: p });
         if (k === "alertZone") this.addAlert({ kind: "zone", drawingId: this.drawings.current.id, top: zone.top, bottom: zone.bottom });
         if (k === "alertsClear") { this.saveAlerts(this.alerts.filter((a) => a.sym !== this.symbolKey())); toast("Đã xoá cảnh báo giá"); }
+        if (["buyLimit", "sellStop", "sellLimit", "buyStop"].includes(k)) this.quickPending(k.startsWith("buy") ? "long" : "short", p, k.endsWith("Stop") ? "STOP" : "LIMIT");
         if (k === "pending") { this.togglePending(true); $("pPrice").value = fmt(p, this.digits); this.updatePendingLabels(); this.syncLines(); }
         if (k === "tools") this.drawSheet();
         if (k === "clear" && confirm("Xoá tất cả bản vẽ trên mã này?")) this.drawings.clear();
