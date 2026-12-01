@@ -87,6 +87,17 @@ foreach ($name in @("server.log", "crash.log", "tunnel.log")) {
     }
 }
 
+# 6. The connection log (server 10.1+): what cut the website / app off, the newest last.
+$netlog = Join-Path $Dir "netlog.log"
+if (Test-Path $netlog) {
+    Write-Host ""
+    Write-Host "--- Nhật ký kết nối (20 dòng cuối) ---" -ForegroundColor Cyan
+    Get-Content $netlog -Tail 20 -Encoding UTF8 | ForEach-Object {
+        $p = $_ -split "`t", 3
+        if ($p.Count -eq 3) { Info ("{0:dd/MM HH:mm:ss}  {1,-11} {2}" -f [DateTimeOffset]::FromUnixTimeSeconds([long]$p[0]).LocalDateTime, $p[1], $p[2]) }
+    }
+}
+
 Write-Host ""
 Write-Host "==================== KẾT LUẬN ====================" -ForegroundColor Cyan
 if (-not $problems.Count) { Ok "Mọi thứ đều chạy. Web / app vẫn không vào được: tắt hẳn rồi mở lại, hoặc đăng nhập lại bằng mật khẩu máy chủ." }

@@ -108,8 +108,24 @@
 
   class Unreachable extends Error {}
 
+  /** This browser's side of the connection log: when it could not reach the server and when it could again
+   *  (kept here, the newest 150), shown with the server's own log on the server tab. */
+  const NET = {
+    down: null,
+    list() { try { return JSON.parse(localStorage.getItem("aurum.netClient") || "[]"); } catch { return []; } },
+    add(kind, text) {
+      const l = this.list();
+      l.push({ time: Date.now() / 1000, kind, text });
+      try { localStorage.setItem("aurum.netClient", JSON.stringify(l.slice(-150))); } catch { /* full */ }
+    },
+    fail(path, why) { if (!this.down) { this.down = { at: Date.now(), path, why }; this.add("down", `Web không vào được máy chủ (${why}) · ${path}`); } },
+    ok() { if (this.down) { const s = Math.round((Date.now() - this.down.at) / 1000); this.down = null; this.add("up", `Web vào lại được sau ${s} giây`); } },
+  };
+
   async function api(base, secret, path, body) {
     let res;
+    // A request the server / tunnel never answers is given up after 25 s (it hung the screen before).
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 25000);
     try {
       // ngrok-skip-browser-warning: a server reached through ngrok's free address answers the API, not ngrok's
       // warning page for browsers.
@@ -119,15 +135,21 @@
         init.headers["Content-Type"] = "application/json";
         init.body = JSON.stringify(body);
       }
+      init.signal = ctrl.signal;
       res = await fetch(base + path, init);
     } catch {
-      throw new Unreachable("offline");
+      clearTimeout(timer);
+      const why = ctrl.signal.aborted ? "quá 25 giây không trả lời" : navigator.onLine === false ? "máy / điện thoại mất mạng" : "không nối được";
+      NET.fail(path, why);
+      throw new Unreachable(ctrl.signal.aborted ? "timeout" : "offline");
     }
-    if (res.status === 502 || res.status === 530) throw new Unreachable(String(res.status));
+    clearTimeout(timer);
+    if (res.status === 502 || res.status === 530) { NET.fail(path, "đường hầm báo " + res.status); throw new Unreachable(String(res.status)); }
     const data = await res.json().catch(() => null);
     // Not JSON: the tunnel's own error page (ngrok's ERR_NGROK_… — endpoint offline, monthly data used up —,
     // Cloudflare's), not the bot server: it has moved, its new address is looked up.
-    if (data === null && !res.ok && res.status !== 401) throw new Unreachable(String(res.status));
+    if (data === null && !res.ok && res.status !== 401) { NET.fail(path, "đường hầm báo " + res.status); throw new Unreachable(String(res.status)); }
+    NET.ok();
     if (data === null && !res.ok) { const err = new Error("Sai mã hoặc mật khẩu"); err.status = 401; throw err; }
     if (!res.ok) {
       const err = new Error(res.status === 401 ? "Sai mã hoặc mật khẩu" : (data.error || "Lỗi " + res.status));
@@ -5318,8 +5340,45 @@
 
     /* ----- bot & server ----- */
 
+    /** "Nhật ký kết nối": the server's own log of what cut the website / app off (its restarts, the tunnel, its
+     *  Internet, slow answers, MT5) and this browser's, side by side in time, with what each kind means. */
+    async renderNetLog() {
+      const box = $("netLog");
+      if (!box) return;
+      const hours = +(store.get("aurum.netHours") || 48);
+      let srv = null, problem = "";
+      try { srv = await this.call(`/netlog?hours=${hours}`); }
+      catch (e) { problem = e.status === 404 ? "Cập nhật máy chủ lên bản 10.1 để có nhật ký kết nối." : plain(e.message); }
+      const since = Date.now() / 1000 - hours * 3600;
+      const mine = NET.list().filter((x) => x.time >= since).map((x) => Object.assign({ who: "web" }, x));
+      const rows = ((srv && srv.events) || []).map((x) => Object.assign({ who: "srv" }, x)).concat(mine).sort((a, b) => b.time - a.time);
+      const KIND = {
+        start: ["🔄", "Máy chủ khởi động lại (mất điện, Windows khởi động lại, cập nhật, hoặc máy chủ bị lỗi rồi tự chạy lại)"],
+        tunnel: ["🌐", "Đường hầm có địa chỉ"], restart: ["♻️", "Đường hầm được khởi động lại"],
+        "tunnel-fail": ["⚠️", "Đường hầm lỗi (Internet của máy Windows vẫn có)"], down: ["📵", "Mất Internet / mất kết nối"],
+        up: ["✅", "Kết nối lại"], slow: ["🐢", "Máy chủ trả lời chậm"], mt5: ["💹", "MT5 mất / nối lại"],
+      };
+      const c = (srv && srv.counts) || {};
+      const cWeb = mine.filter((x) => x.kind === "down").length;
+      const verdict = [];
+      if (c.down) verdict.push(`<b>${c.down}</b> lần máy Windows MẤT INTERNET → lỗi ở mạng Mac / Wi-Fi / VMware (không phải đường hầm)`);
+      if (c["tunnel-fail"]) verdict.push(`<b>${c["tunnel-fail"]}</b> lần đường hầm lỗi trong khi Internet vẫn có → lỗi ở đường hầm (Cloudflare / Tailscale)`);
+      if ((c.start || 0) > 1) verdict.push(`<b>${c.start}</b> lần máy chủ khởi động → mất điện / Windows khởi động lại / cập nhật / lỗi`);
+      if (c.slow) verdict.push(`<b>${c.slow}</b> lần máy chủ trả lời quá 8 giây → máy bận (MT5 chậm, máy ảo thiếu CPU / RAM)`);
+      if (c.mt5) verdict.push(`<b>${c.mt5}</b> lần MT5 mất kết nối`);
+      if (cWeb && !verdict.length) verdict.push(`Máy chủ không ghi lỗi nào mà web vẫn mất kết nối <b>${cWeb}</b> lần → lỗi ở mạng phía máy / điện thoại đang xem web`);
+      box.innerHTML = `<div class="panel-head"><h3>📶 Nhật ký kết nối</h3>
+          <select id="netHours" class="btn-small">${[[24, "24 giờ"], [48, "48 giờ"], [168, "7 ngày"]].map(([v, n]) => `<option value="${v}" ${hours === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+        ${problem ? `<p class="warn">${esc(problem)}</p>` : ""}
+        <p class="small">${verdict.length ? verdict.map((v) => "• " + v).join("<br>") : "Không có lần mất kết nối nào trong khoảng này."}</p>
+        <div class="list log">${rows.slice(0, 120).map((r) => `<div class="log-row"><span class="muted small">${fullTime(r.time)}</span> ${(KIND[r.kind] || ["•"])[0]} <span class="muted small">${r.who === "web" ? "web" : "máy chủ"}</span> ${esc(r.text)}</div>`).join("") || '<div class="empty">Trống</div>'}</div>
+        <p class="muted small">Máy chủ tự gọi chính nó qua địa chỉ Internet mỗi phút; khi không được, nó thử Internet của chính máy Windows để biết lỗi nằm ở mạng hay ở đường hầm.</p>`;
+      $("netHours").onchange = (e) => { store.set("aurum.netHours", e.target.value); this.renderNetLog(); };
+    },
+
     async loadBot(first) {
       if (!first && $("sheet").open) return;
+      if (first || !this.netAt || Date.now() - this.netAt > 60000) { this.netAt = Date.now(); this.renderNetLog(); }
       try {
         const [s, log] = await Promise.all([this.call("/status"), this.call("/log?limit=80")]);
         const st = s.settings || {};
@@ -6094,11 +6153,17 @@
             if (res.status === 404 || res.status === 403) return; // an older server, or not for this member: the 2 s poll stays
             if (!res.ok || !res.body) throw new Error(String(res.status));
             const reader = res.body.getReader(), dec = new TextDecoder();
-            let buf = "";
+            let buf = "", heard = Date.now();
             this.tickLive = true;
+            // The server sends something every 10 s: 30 s of nothing is a stream the tunnel dropped silently
+            // (the price froze before): opened again.
+            const dog = setInterval(() => { if (Date.now() - heard > 30000) { clearInterval(dog); reader.cancel().catch(() => {}); } }, 5000);
             for (;;) {
-              const { value, done } = await reader.read();
+              let step;
+              try { step = await reader.read(); } catch { break; }
+              const { value, done } = step;
               if (done) break;
+              heard = Date.now();
               buf += dec.decode(value, { stream: true });
               let i;
               while ((i = buf.indexOf("\n\n")) >= 0) {
@@ -6108,6 +6173,7 @@
               }
               wait = 1000;
             }
+            clearInterval(dog);
           } catch { if (ctrl.signal.aborted) return; }
           this.tickLive = false;
           await new Promise((r) => setTimeout(r, wait));

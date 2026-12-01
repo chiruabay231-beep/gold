@@ -34,7 +34,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "10.0"
+VERSION = "10.1"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -165,6 +165,22 @@ def merge(defaults, values):
         else:
             out[key] = value
     return out
+
+
+NET_LOCK = threading.Lock()
+SERVER_REF = []  # the running BotServer, for logs from module-level helpers
+
+
+def internet_up(timeout=4):
+    """This machine's own Internet: a TCP connection to Cloudflare's and Google's DNS on 443 / 53."""
+    import socket
+    for host, port in (("1.1.1.1", 443), ("8.8.8.8", 53)):
+        try:
+            with socket.create_connection((host, port), timeout=timeout):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def read_json(path, default):
@@ -360,10 +376,15 @@ class Mt5:
             if cfg.get("login"):
                 kwargs.update(login=int(cfg["login"]), password=str(cfg.get("password", "")),
                               server=str(cfg.get("server", "")))
+            was = cls.connected
             if not mt5.initialize(**kwargs):
                 cls.connected = False
                 cls.error = f"MT5 không kết nối được: {mt5.last_error()}"
+                if was and SERVER_REF:
+                    SERVER_REF[0].net("mt5", cls.error)
                 raise RuntimeError(cls.error)
+            if was and SERVER_REF:
+                SERVER_REF[0].net("mt5", "MT5 mất kết nối, đã nối lại")
             cls.connected = True
             cls.error = ""
             return mt5
@@ -2446,18 +2467,32 @@ class Tunnel:
             if not url:
                 fails = 0
                 continue
+            started, why = time.time(), ""
             try:
                 req = urllib.request.Request(url.rstrip("/") + "/ping", headers={"ngrok-skip-browser-warning": "1",
                                                                                   "User-Agent": "gold-bot/" + VERSION})
                 with urllib.request.urlopen(req, timeout=20) as r:
                     ok = b"gold-bot" in r.read(200)
-            except Exception:
-                ok = False
+                    why = "" if ok else "trả lời lạ"
+            except Exception as e:
+                ok, why = False, str(e)[:160]
+            took = time.time() - started
+            if not ok:
+                # Whose fault: this machine's Internet (the Mac's Wi-Fi / VMware's network) or the tunnel.
+                net_ok = internet_up()
+                self.server.net("down" if not net_ok else "tunnel-fail",
+                                ("MẤT INTERNET trên máy Windows" if not net_ok else "Địa chỉ không vào được từ Internet")
+                                + f" ({why}; lần {fails + 1} liên tiếp)")
+            elif fails:
+                self.server.net("up", f"Địa chỉ vào lại được sau {fails} phút lỗi")
+            elif took > 8:
+                self.server.net("slow", f"Đường hầm trả lời chậm: {took:.1f} giây")
             fails = 0 if ok else fails + 1
             if fails < 3:
                 continue
             fails = 0
             self.server.log("🌐 Địa chỉ máy chủ không vào được từ Internet 3 phút liền: khởi động lại đường hầm")
+            self.server.net("restart", "Khởi động lại đường hầm (3 phút liền không vào được)")
             if str(self.server.config.get("tunnel_mode") or "") == "tailscale":
                 self.kick = True  # the funnel applied again (no process of ours to restart)
                 continue
@@ -2620,6 +2655,7 @@ class Tunnel:
                 self.error = str(e)[:300]
                 if failures in (1, 5, 30):
                     self.server.log(f"🌐 Đường hầm Tailscale: {self.error}")
+                    self.server.net("tunnel-fail", f"Tailscale ({failures} lần): {self.error}")
             # Every minute: the service's state (it reconnects by itself after the network drops).
             for _ in range(12 if not failures else 6):
                 time.sleep(5)
@@ -2688,6 +2724,8 @@ class Tunnel:
             except OSError:
                 pass
             lived = time.time() - started
+            if self.url:
+                self.server.net("tunnel-fail", f"Đường hầm Cloudflare bị ngắt sau {lived / 60:.0f} phút: " + " | ".join(lines[-2:])[-200:])
             self.url = ""
             if not self.server.config.get("tunnel_edge") and any("SRV only returned" in x or "Cloudflare Regions" in x for x in lines[-30:]):
                 # This machine's DNS cannot give Cloudflare's regions: name them outright from now on (kept, so
@@ -2707,6 +2745,7 @@ class Tunnel:
                 # the limit on, so this waits a quarter of an hour.
                 self.error = "Cloudflare tạm giới hạn đường hầm (quá nhiều lần mở): thử lại sau 15 phút"
                 self.server.log("🌐 Cloudflare tạm giới hạn đường hầm (lỗi 429): chờ 15 phút rồi thử lại")
+                self.server.net("tunnel-fail", "Cloudflare chặn tạm (lỗi 429): chờ 15 phút")
                 time.sleep(900)
                 continue
             if failures in (3, 10):
@@ -5575,6 +5614,8 @@ class BotServer:
         self.last_eval_time = None
         self.error = ""
         self.started_at = now()
+        SERVER_REF[:] = [self]
+        self.net("start", f"Máy chủ bot {VERSION} khởi động" + (" (bản thứ 2 / 3)" if INSTANCE else ""))
         self.last_poll = 0
         self.tunnel_url = ""
         self.mt5_account = Mt5Account(self)
@@ -5612,6 +5653,40 @@ class BotServer:
                                     "copy": self.copy_state, "signals": self.signal_state,
                                     "log": self.log_entries[:300]})
 
+    def net(self, kind, text):
+        """The connection log ("Nhật ký kết nối"): why the website / app lost the server — the server starting,
+        the tunnel's address / restarts, its address not answering from outside (and whether this machine's own
+        Internet was down then), slow answers, MT5 dropping. Kept in netlog.log (the last 2 MB), shown on the
+        website's server tab and by doctor.ps1."""
+        line = f"{now():.0f}\t{kind}\t{text}"
+        with NET_LOCK:
+            try:
+                path = own("netlog.log")
+                if os.path.exists(path) and os.path.getsize(path) > 2_000_000:
+                    os.replace(path, path + ".old")
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(line + "\n")
+            except OSError:
+                pass
+
+    def netlog(self, hours=48):
+        since = now() - float(hours) * 3600
+        rows = []
+        for name in (own("netlog.log") + ".old", own("netlog.log")):
+            try:
+                with open(name, encoding="utf-8", errors="replace") as f:
+                    for raw in f:
+                        parts = raw.rstrip("\n").split("\t", 2)
+                        if len(parts) == 3 and parts[0].isdigit() and float(parts[0]) >= since:
+                            rows.append({"time": float(parts[0]), "kind": parts[1], "text": parts[2]})
+            except OSError:
+                pass
+        counts = {}
+        for r in rows:
+            counts[r["kind"]] = counts.get(r["kind"], 0) + 1
+        return {"ok": True, "hours": hours, "events": rows[-400:][::-1], "counts": counts,
+                "startedAt": self.started_at, "tunnelURL": self.tunnel_url, "version": VERSION}
+
     def log(self, text, notify=False):
         with self.lock:
             self.log_entries.insert(0, {"time": now(), "text": text})
@@ -5629,6 +5704,8 @@ class BotServer:
             self.telegram.send(text)
 
     def on_tunnel(self, url):
+        if url != self.tunnel_url:
+            self.net("tunnel", f"Địa chỉ đường hầm: {url}")
         self.tunnel_url = url
         try:
             with open(own("tunnel.txt"), "w", encoding="utf-8") as f:
@@ -6200,6 +6277,22 @@ def make_handler(server):
                 return self._send(503, {"ok": False, "error": f"{acct.label} của bot chưa chạy (đang khởi động hoặc đang tắt)"})
             self._send_bytes(code, data)
 
+        def parse_request(self):
+            # From the request read (not the wait for it on a kept-alive connection).
+            self._started = time.time()
+            return BaseHTTPRequestHandler.parse_request(self)
+
+        def handle_one_request(self):
+            # Answers taking over 8 s go to the connection log (the website / app give up around 15–25 s).
+            self._started = None
+            BaseHTTPRequestHandler.handle_one_request(self)
+            started = getattr(self, "_started", None)
+            path = (getattr(self, "path", "") or "").partition("?")[0]
+            if started and path and "/ticks" not in path:
+                took = time.time() - started
+                if took > 8:
+                    server.net("slow", f"{path} trả lời mất {took:.1f} giây")
+
         def do_GET(self):
             path, _, query = self.path.partition("?")
             params = urllib.parse.parse_qs(query)
@@ -6256,6 +6349,8 @@ def make_handler(server):
                     return self._send(200, server.web_account.status())
                 if path == "/realacct":
                     return self._send(200, server.real_account.status())
+                if path == "/netlog":
+                    return self._send(200, server.netlog(float((params.get("hours") or ["48"])[0])))
                 if path == "/bots":
                     return self._send(200, server.bots(local=(params.get("local") or [""])[0] == "1"))
                 if path == "/status":
