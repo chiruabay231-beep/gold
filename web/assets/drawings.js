@@ -225,7 +225,7 @@
      *  candle under it, stuck to a candle's wick tip (its high or low, which is the body's edge when it has no
      *  wick) within 16 px, looking at that candle and the ones either side; "strong" (or true, the magnet)
      *  also its open / close, within 30 px. */
-    point(x, y, snap) {
+    point(x, y, snap, reachPx) {
       const mode = snap === true ? "strong" : snap === false ? "free" : snap || "weak";
       const ts = this.host.chart.timeScale();
       let l = ts.coordinateToLogical(x);
@@ -236,7 +236,7 @@
       let p = this.host.series.coordinateToPrice(y);
       if (p == null) return null;
       if (mode !== "free") {
-        const bars = this.host.bars(), reach = mode === "strong" ? 30 : 16;
+        const bars = this.host.bars(), reach = reachPx || (mode === "strong" ? 30 : 16);
         let best = null;
         for (const k of [l, l - 1, l + 1]) {
           const bar = bars[k];
@@ -499,7 +499,14 @@
       }
       this.selected = hit.d.id;
       (this.peers || []).forEach((p) => { if (p.selected) { p.selected = null; p.update(); } });
-      if (!hit.d.locked && !this.lockAll && hit.handle === "rot") {
+      if (!hit.d.locked && !this.lockAll && hit.handle === "rot" && FLAT_TOOLS.includes(hit.d.tool) && !hit.d.rot && hit.d.pts.length === 2) {
+        // A trend line's knob: the line itself turns round its middle (its two points move, it stays a plain line,
+        // slanted as wanted), and once let go each end is pulled onto the nearest candle's high / low — never
+        // straightened to level.
+        const pts = hit.d.pts.map((p) => [this.x(p.t), this.y(p.p)]);
+        const c = [(pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2];
+        this.gesture = { kind: "rotline", d: hit.d, x, y, c, p0: pts, a0: Math.atan2(y - c[1], x - c[0]), moved: false };
+      } else if (!hit.d.locked && !this.lockAll && hit.handle === "rot") {
         // The rotate knob: the drawing turns around its centre (kept as a time / price point while it turns).
         const pts = hit.d.pts.map((p) => [this.x(p.t), this.y(p.p)]);
         const c = this.pivot(hit.d, pts) || this.centre(pts);
@@ -536,6 +543,13 @@
         if (!pt) return true;
         const d = this.pending;
         if (d.tool === "brush") { if (g.moved) d.pts.push(pt); } else { d.pts[d.pts.length - 1] = pt; this.constrain(d, d.pts.length - 1); }
+      } else if (g.kind === "rotline") {
+        const da = Math.atan2(y - g.c[1], x - g.c[0]) - g.a0, cos = Math.cos(da), sin = Math.sin(da);
+        g.p0.forEach(([px, py], i) => {
+          const dx = px - g.c[0], dy = py - g.c[1];
+          const pt = this.point(g.c[0] + dx * cos - dy * sin, g.c[1] + dx * sin + dy * cos, false);
+          if (pt) g.d.pts[i] = pt;
+        });
       } else if (g.kind === "rotate") {
         let deg = g.rot0 + (Math.atan2(y - g.c[1], x - g.c[0]) - g.a0) * 180 / Math.PI;
         if (this.lastEvent && this.lastEvent.shiftKey) deg = Math.round(deg / 15) * 15;
@@ -584,7 +598,8 @@
      * becomes exactly level: measuring between two candles. A line drawn along a trend, steeper than that,
      * is left as drawn. `moved` is the point dragged (the other end keeps its price). */
     flatten(d, moved, raw) {
-      if (!d || !FLAT_TOOLS.includes(d.tool) || d.pts.length < 2) return;
+      // "Tự nằm ngang" off in the drawing's settings: always as drawn.
+      if (!d || !FLAT_TOOLS.includes(d.tool) || d.pts.length < 2 || d.autoLevel === false) return;
       const [a, b] = d.pts, xa = this.x(a.t), xb = this.x(b.t), ya = this.y(a.p), yb = this.y(b.p);
       if ([xa, xb, ya, yb].some((v) => v == null)) return;
       if (ya === yb) return;
@@ -601,6 +616,13 @@
       const g = this.gesture;
       this.gesture = null;
       if (!g) return false;
+      if (g.kind === "rotline" && g.moved) {
+        // Each end onto the nearest candle's wick tip (its high or low) within 26 px, on that candle.
+        g.d.pts = g.d.pts.map((p) => {
+          const px = this.x(p.t), py = this.y(p.p);
+          return px == null || py == null ? p : this.point(px, py, "weak", 26) || p;
+        });
+      }
       if (g.kind === "handle" && g.moved && g.d.pts.length === 2 && g.lastX != null && !g.d.rot) {
         // The other end stays put; the finger is where this one went.
         const o = g.d.pts[1 - g.handle];

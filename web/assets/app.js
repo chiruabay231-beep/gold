@@ -8817,6 +8817,7 @@
           if (tool === "rectangle" || tool === "trendLine") html += `<div class="fr"><span class="grow">Kéo dài</span>${k.selI("extend", [["none", "Đừng mở rộng"], ["left", "Sang trái"], ["right", "Sang phải"], ["both", "Cả hai phía"]])}</div>`;
           html += lineRow(tool === "rectangle" || tool === "ellipse" ? "Đường viền" : "Đường");
           if (tool === "rectangle") html += `<div class="fr">${k.chk("noBorder")}<span class="grow">Bỏ viền — chỉ để hình nền (vùng)</span></div>`;
+          if (tool === "trendLine" || tool === "trendRay" || tool === "arrow") html += `<div class="fr"><input type="checkbox" data-p="autoLevel" data-t="bool" ${d.autoLevel !== false ? "checked" : ""}><span class="grow">Tự nằm ngang khi kéo gần ngang (≤ 6°) — bỏ chọn để giữ xiên; nút xoay ở giữa: xoay rồi tự hút vào đỉnh / đáy nến</span></div>`;
           if (tool === "rectangle" || tool === "trendLine") html += `<div class="fr">${k.chk("mid")}<span class="grow">${tool === "rectangle" ? "Đường 50% (giữa)" : "Điểm giữa"}</span>${k.sw("midColor")}${k.selI("midStyle", styles)}</div>`;
           if (D.tools[tool].labels) html += fontRow("Nhãn");
           if (D.hasFill(tool)) html += fillRow();
