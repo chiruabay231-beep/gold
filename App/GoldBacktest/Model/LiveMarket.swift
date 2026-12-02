@@ -313,6 +313,8 @@ final class LiveMarket {
         let newInterval = interval ?? self.interval
         guard newSource != self.source || newSymbol != self.symbol || newInterval != self.interval,
               !newSymbol.isEmpty else { return }
+        // Only the timeframe changes: the same market, so its bid / ask (and the money worked out from them) stay.
+        let sameMarket = newSource == self.source && newSymbol == self.symbol
         self.source = newSource
         self.symbol = newSymbol
         self.interval = newInterval
@@ -320,7 +322,7 @@ final class LiveMarket {
         defaults.set(newSource.rawValue, forKey: "live.source")
         defaults.set(newSymbol, forKey: "live.symbol")
         defaults.set(newInterval.rawValue, forKey: "live.interval")
-        restart()
+        restart(keepQuote: sameMarket)
     }
 
     /// 1-minute bars of each Monday from the chosen time for 6 hours (09:30 New York by default) of the newest
@@ -421,7 +423,9 @@ final class LiveMarket {
     }
 
     /// Reloads from scratch, e.g. after the OANDA token changed.
-    func restart() {
+    /// `keepQuote`: another timeframe of the same market — the bid / ask stay, so the open P/L does not jump to
+    /// the kept bars' old close for the second the new bars take.
+    func restart(keepQuote: Bool = false) {
         reachedStart = false
         buffer = LiveCandleBuffer(maxCount: LiveMarket.maxBars)
         pendingBuffer = nil
@@ -429,8 +433,10 @@ final class LiveMarket {
         signals = []
         plots = []
         alertedSignalIDs = []
-        quote = nil
-        rawQuote = nil
+        if !keepQuote {
+            quote = nil
+            rawQuote = nil
+        }
         let store = self.store
         stop()
         showCachedBars()

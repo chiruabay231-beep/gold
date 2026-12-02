@@ -1279,7 +1279,12 @@ struct LiveView: View {
     private var chartCandles: [Candle] { replay.isActive ? replay.visibleCandles : market.candles }
 
     private var currentPrice: Double {
-        replay.isActive ? (replay.visibleCandles.last?.close ?? 0) : (market.ticker?.lastPrice ?? market.candles.last?.close ?? 0)
+        if replay.isActive { return replay.visibleCandles.last?.close ?? 0 }
+        if let t = market.ticker?.lastPrice { return t }
+        // MT5 bars are bid prices: the live bid, not the last bar's close (a kept bar from before while a new
+        // timeframe loads).
+        if market.source == .mt5, let q = market.quote, q.bid > 0 { return q.bid }
+        return market.candles.last?.close ?? 0
     }
 
     // MARK: - Replay and history
