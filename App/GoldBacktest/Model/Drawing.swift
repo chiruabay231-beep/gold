@@ -288,6 +288,8 @@ struct Drawing: Codable, Identifiable, Hashable {
     var midStyle = LineStyle.dashed
     /// Rectangles: the fill only (a zone), no outline (the website's "Bỏ viền").
     var noBorder = false
+    /// Where a box's text sits, as the website's "Văn bản" sets it: "top", "middle" (nil: the middle) or "bottom".
+    var textV: String?
 
     /// The Fibonacci settings in use.
     var fibSettings: FibSettings { fib ?? FibSettings.defaults(for: tool) }
@@ -321,6 +323,7 @@ struct Drawing: Codable, Identifiable, Hashable {
         midColor = try c.decodeIfPresent(RGBAColor.self, forKey: .midColor)
         midStyle = try c.decodeIfPresent(LineStyle.self, forKey: .midStyle) ?? .dashed
         noBorder = try c.decodeIfPresent(Bool.self, forKey: .noBorder) ?? false
+        textV = try c.decodeIfPresent(String.self, forKey: .textV)
     }
 
     /// The half-height line's colour: its own, else the website's grey.

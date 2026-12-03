@@ -290,7 +290,8 @@
         fill: hasFill(tool), fillColor: color, fillOpacity: tool === "headShoulders" || tool === "trianglePattern" ? 10 : 15,
         text: "", textColor: tool === "text" ? "#ff9800" : color, fontSize: tool === "text" ? 18 : 12, bold: true, italic: true, fontV: 2,
         textBg: false, textBgColor: "#2a3449", textBorder: false, textBorderColor: "#787b86", wrap: false,
-        textV: "top", textH: "center",
+        // A box's text in its middle (on its 50 % line, which leaves room for it); other tools' over them.
+        textV: tool === "rectangle" ? "middle" : "top", textH: "center",
         targetColor: "#089981", stopColor: "#f23645",
         hideOn: {},
       };
@@ -1133,7 +1134,12 @@
           if (d.fill) { g.fillStyle = alpha(d.fillColor, d.fillOpacity / 100); g.fillRect(l, t, r - l, b - t); }
           // "Bỏ viền": the fill only (a zone), no outline.
           if (!d.noBorder || !d.fill) g.strokeRect(px(l), px(t), Math.round(r - l), Math.round(b - t));
-          if (d.mid) { g.strokeStyle = d.midColor; g.setLineDash(DASH[d.midStyle]); lineTo([[l, (t + b) / 2], [r, (t + b) / 2]]); }
+          if (d.mid) {
+            // Its text in the middle: the 50 % line broken around it.
+            if (d.textV === "middle") gapFor(l, t, r, b);
+            g.strokeStyle = d.midColor; g.setLineDash(DASH[d.midStyle]); lineTo([[l, (t + b) / 2], [r, (t + b) / 2]]);
+            gap = null;
+          }
           caption(l, t, r, b);
           break;
         }

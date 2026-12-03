@@ -85,6 +85,14 @@ extension Drawing {
         drawing.lineStyle = LineStyle(rawValue: (d["style"] as? String) ?? "") ?? .solid
         drawing.locked = (d["locked"] as? Bool) ?? false
         drawing.riskReward = rr
+        // The text's place as set on the website: across (left / centre / right) and, for a box, up / down.
+        switch d["textH"] as? String {
+        case "left": drawing.textAlign = .left
+        case "center": drawing.textAlign = .center
+        case "right": drawing.textAlign = .right
+        default: break
+        }
+        if let v = d["textV"] as? String { drawing.textV = v }
         if tool == .rectangle {
             drawing.mid = (d["mid"] as? Bool) ?? false
             if let hex = d["midColor"] as? String, let color = RGBAColor(hex: hex) { drawing.midColor = color }
@@ -116,6 +124,8 @@ extension Drawing {
         d["text"] = text
         d["locked"] = locked
         d["rr"] = riskReward
+        d["textH"] = textAlign == .left ? "left" : (textAlign == .center ? "center" : "right")
+        if tool == .rectangle { d["textV"] = textV ?? "middle" }
         if tool == .rectangle {
             d["mid"] = mid
             d["midColor"] = midColor?.hex ?? "#787b86"

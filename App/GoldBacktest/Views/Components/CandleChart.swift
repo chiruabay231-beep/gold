@@ -1337,8 +1337,15 @@ struct CandleChart: View {
                 var half = Path()
                 half.move(to: CGPoint(x: rect.minX, y: rect.midY))
                 half.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-                context.stroke(half, with: .color(d.midLineColor),
-                               style: StrokeStyle(lineWidth: max(1, CGFloat(d.lineWidth) * 0.8), dash: d.midStyle.dash))
+                // Its text in the middle (the website's look): the 50 % line broken around it.
+                var target = context
+                if let gap {
+                    var outside = Path(CGRect(x: -100_000, y: -100_000, width: 200_000, height: 200_000))
+                    outside.addRect(gap.insetBy(dx: -5, dy: -2))
+                    target.clip(to: outside, style: FillStyle(eoFill: true))
+                }
+                target.stroke(half, with: .color(d.midLineColor),
+                              style: StrokeStyle(lineWidth: max(1, CGFloat(d.lineWidth) * 0.8), dash: d.midStyle.dash))
             }
         case .fibRetracement, .fibExtension:
             drawFib(d, points: points, in: &context, s: s, layout: layout, decimals: decimals, color: color)
@@ -1924,6 +1931,13 @@ struct CandleChart: View {
             guard let last = points.last, points.count > 1 else { return nil }
             let t: CGFloat = d.textAlign == .left ? 0 : (d.textAlign == .center ? 0.5 : 1)
             return (CGPoint(x: p0.x + (last.x - p0.x) * t, y: p0.y + (last.y - p0.y) * t), anchor)
+        case .rectangle:
+            // A box's text in the middle of its height (as the website draws it, "Giữa" by default), across as
+            // its alignment says; "top" / "bottom" from the website keep it at an edge.
+            guard points.count > 1, (d.textV ?? "middle") == "middle" else { return nil }
+            let minX = min(p0.x, points[1].x), maxX = max(p0.x, points[1].x)
+            let x: CGFloat = d.textAlign == .left ? minX + 6 : (d.textAlign == .center ? (minX + maxX) / 2 : maxX - 6)
+            return (CGPoint(x: x, y: (p0.y + points[1].y) / 2), anchor)
         default:
             return nil
         }
