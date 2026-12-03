@@ -1459,11 +1459,11 @@ struct CandleChart: View {
         case .text:
             let text = d.text.isEmpty ? "Ghi chú" : d.text
             let anchor: UnitPoint = d.textAlign == .left ? .leading : (d.textAlign == .center ? .center : .trailing)
-            context.draw(Text(text).font(.system(size: 12, weight: .medium)).foregroundColor(color),
+            context.draw(Text(text).font(.system(size: 12, weight: .medium)).foregroundColor(d.textColor?.color ?? color),
                          at: p0, anchor: anchor)
         }
         if d.tool != .text, !d.text.isEmpty {
-            drawText(of: d, points: points, in: &context, layout: layout, color: color)
+            drawText(of: d, points: points, in: &context, layout: layout, color: d.textColor?.color ?? color)
         }
         if selected {
             for (i, p) in handlePoints(of: d, s: s).enumerated() {

@@ -290,6 +290,8 @@ struct Drawing: Codable, Identifiable, Hashable {
     var noBorder = false
     /// Where a box's text sits, as the website's "Văn bản" sets it: "top", "middle" (nil: the middle) or "bottom".
     var textV: String?
+    /// The text's own colour ("Màu chữ", the website's textColor); nil: the drawing's colour.
+    var textColor: RGBAColor?
 
     /// The Fibonacci settings in use.
     var fibSettings: FibSettings { fib ?? FibSettings.defaults(for: tool) }
@@ -324,7 +326,11 @@ struct Drawing: Codable, Identifiable, Hashable {
         midStyle = try c.decodeIfPresent(LineStyle.self, forKey: .midStyle) ?? .dashed
         noBorder = try c.decodeIfPresent(Bool.self, forKey: .noBorder) ?? false
         textV = try c.decodeIfPresent(String.self, forKey: .textV)
+        textColor = try c.decodeIfPresent(RGBAColor.self, forKey: .textColor)
     }
+
+    /// The colour its text is written in.
+    var labelColor: Color { textColor?.color ?? color }
 
     /// The half-height line's colour: its own, else the website's grey.
     var midLineColor: Color { midColor?.color ?? Color(red: 0.471, green: 0.482, blue: 0.525) }
@@ -392,6 +398,7 @@ struct DrawingStyle: Codable, Hashable {
     var noBorder: Bool?
     var midColor: RGBAColor?
     var midStyle: LineStyle?
+    var textColor: RGBAColor?
 }
 
 extension Drawing {
@@ -405,7 +412,8 @@ extension Drawing {
         get { DrawingStyle(colorIndex: colorIndex, customColor: customColor, lineWidth: lineWidth, lineStyle: lineStyle,
                            riskReward: riskReward, textAlign: textAlign, fib: fib,
                            mid: tool == .rectangle ? mid : nil, noBorder: tool == .rectangle ? noBorder : nil,
-                           midColor: tool == .rectangle ? midColor : nil, midStyle: tool == .rectangle ? midStyle : nil) }
+                           midColor: tool == .rectangle ? midColor : nil, midStyle: tool == .rectangle ? midStyle : nil,
+                           textColor: textColor) }
         set {
             colorIndex = newValue.colorIndex
             customColor = newValue.customColor
@@ -413,6 +421,7 @@ extension Drawing {
             lineStyle = newValue.lineStyle
             riskReward = newValue.riskReward
             if let align = newValue.textAlign { textAlign = align }
+            textColor = newValue.textColor
             // Fibonacci settings only apply between Fibonacci tools.
             if tool == .fibRetracement || tool == .fibExtension { fib = newValue.fib }
             if tool == .rectangle {

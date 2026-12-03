@@ -93,6 +93,10 @@ extension Drawing {
         default: break
         }
         if let v = d["textV"] as? String { drawing.textV = v }
+        // Its own text colour only when it differs from the line's (the website keeps both).
+        if let hex = d["textColor"] as? String, let tc = RGBAColor(hex: hex), hex.lowercased() != ((d["color"] as? String) ?? "").lowercased() {
+            drawing.textColor = tc
+        }
         if tool == .rectangle {
             drawing.mid = (d["mid"] as? Bool) ?? false
             if let hex = d["midColor"] as? String, let color = RGBAColor(hex: hex) { drawing.midColor = color }
@@ -125,6 +129,7 @@ extension Drawing {
         d["locked"] = locked
         d["rr"] = riskReward
         d["textH"] = textAlign == .left ? "left" : (textAlign == .center ? "center" : "right")
+        d["textColor"] = (textColor ?? RGBAColor(color)).hex
         if tool == .rectangle { d["textV"] = textV ?? "middle" }
         if tool == .rectangle {
             d["mid"] = mid

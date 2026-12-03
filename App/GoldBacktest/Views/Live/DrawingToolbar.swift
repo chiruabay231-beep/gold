@@ -109,6 +109,7 @@ struct DrawingActionsBar: View {
     var onPlaceOrder: (() -> Void)? = nil
 
     @State private var showColors = false
+    @State private var showTextColors = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -133,6 +134,27 @@ struct DrawingActionsBar: View {
                             onChange(d)
                         }
                         .presentationCompactAdaptation(.popover)
+                    }
+                    if drawing.tool != .brush {
+                        // "Màu chữ": an A underlined in the text's colour, as on the website.
+                        Button { showTextColors = true } label: {
+                            item {
+                                Text("A").font(.system(size: 16, weight: .bold))
+                                    .foregroundColor(theme.primaryText)
+                                    .overlay(alignment: .bottom) {
+                                        Rectangle().fill(drawing.labelColor).frame(height: 3).offset(y: 5)
+                                    }
+                            }
+                        }
+                        .accessibilityLabel("Màu chữ")
+                        .popover(isPresented: $showTextColors) {
+                            ColorPalettePicker(color: drawing.labelColor) { color in
+                                var d = drawing
+                                d.textColor = RGBAColor(color)
+                                onChange(d)
+                            }
+                            .presentationCompactAdaptation(.popover)
+                        }
                     }
                     if drawing.tool.isLine {
                         Menu {
@@ -458,6 +480,12 @@ struct DrawingSettingsView: View {
                 Section("Văn bản") {
                     TextField(drawing.tool == .text ? "Nội dung" : "Văn bản trên hình vẽ", text: $drawing.text, axis: .vertical)
                         .lineLimit(1...4)
+                    ColorPicker("Màu chữ", selection: Binding(get: { drawing.labelColor },
+                                                             set: { drawing.textColor = RGBAColor($0) }),
+                                supportsOpacity: true)
+                    if drawing.textColor != nil {
+                        Button("Màu chữ theo màu hình vẽ") { drawing.textColor = nil }
+                    }
                     Picker("Căn chữ", selection: $drawing.textAlign) {
                         ForEach(TextAlign.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
