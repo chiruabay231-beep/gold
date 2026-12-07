@@ -34,7 +34,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "10.2"
+VERSION = "10.3"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -934,6 +934,23 @@ class Mt5Account:
     # Servers worth trying when none is typed (the MT5 on the VPS must know them).
     KNOWN_SERVERS = ("EZSquare-Server", "FivePercentOnline-Real")
 
+    def _adopt_manual_login(self, mt5, a):
+        """Someone logged in to another account right in this MT5 (on the Windows machine, e.g. a The5ers one): that
+        account is kept from now on. The account saved for reconnecting is cleared, so the next reconnect does not
+        put the old one back over it; the new one joins the saved list (without a password, which MT5 keeps)."""
+        if a is None or not self.cfg.get("login"):
+            return
+        try:
+            if int(self.cfg.get("login")) == int(a.login):
+                return
+        except (TypeError, ValueError):
+            return
+        old = self.cfg.get("login")
+        self.cfg.update(login=0, password="", server="")
+        self._keep_account(a.login, a.server, "", a.company or "", a.name or "", account_mode(mt5, a))
+        self.server.save_config()
+        self.server.log(f"🔑 MT5 đã được đăng nhập #{a.login} ({a.server}) ngay trên máy (thay #{old}): giữ tài khoản này")
+
     def _server_candidates(self, login):
         acc = self._accounts()
         out = [a.get("server") for a in acc if int(a.get("login") or 0) == int(login)]
@@ -1069,6 +1086,7 @@ class Mt5Account:
         with Mt5.lock:
             mt5 = self._mt5()
             a = mt5.account_info()
+            self._adopt_manual_login(mt5, a)
             offset = Mt5.offset_seconds
             positions = []
             rows = (mt5.positions_get(symbol=symbol) if symbol else mt5.positions_get()) or ()
