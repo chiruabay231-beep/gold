@@ -356,9 +356,13 @@ struct LiveView: View {
 
     /// SELL | lot | BUY, under the chart or above it (••• → Biểu đồ).
     private var tradeBar: some View {
-        TradeBar(bid: liveQuote.bid, ask: liveQuote.ask, decimals: currentDecimals, lots: $defaultLots,
-                 onSell: { marketOrder(.short) }, onBuy: { marketOrder(.long) },
-                 onTicket: { side in openTicket(side: side, kind: .market) })
+        VStack(spacing: 4) {
+            // A prop account on an MT5 chart: what is left before its daily and overall loss limits.
+            if tradesMT5, let prop = mt5.prop, prop.enabled { PropChip(prop: prop) }
+            TradeBar(bid: liveQuote.bid, ask: liveQuote.ask, decimals: currentDecimals, lots: $defaultLots,
+                     onSell: { marketOrder(.short) }, onBuy: { marketOrder(.long) },
+                     onTicket: { side in openTicket(side: side, kind: .market) })
+        }
     }
 
     private var tradeBarOnTop: Bool { tradeBarPosition == "top" }

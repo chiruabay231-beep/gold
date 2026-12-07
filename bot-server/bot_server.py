@@ -34,7 +34,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "10.3"
+VERSION = "10.4"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -788,6 +788,25 @@ class TickHub:
             time.sleep(0.05)
 
 
+# Prop firm limits ("Giới hạn quỹ"): presets to start from — every value can be changed, and the firm's own rules
+# for the program bought are what count (they differ by program and change over time).
+PROP_PRESETS = {
+    "the5ers-hs": {"name": "The5ers High Stakes", "dailyPct": 5.0, "maxPct": 10.0, "basis": "max",
+                   "note": "Lỗ ngày 5% (tính từ số lớn hơn của balance / equity đầu ngày theo giờ máy chủ MT5) — chạm là MẤT tài khoản; lỗ tối đa 10% vốn ban đầu."},
+    "the5ers-hg": {"name": "The5ers Hyper Growth", "dailyPct": 3.0, "maxPct": 6.0, "basis": "max",
+                   "note": "Lỗ ngày 3% — chạm là tạm dừng tới ngày sau; lỗ tối đa 6% vốn ban đầu."},
+    "custom": {"name": "Tự đặt", "dailyPct": 5.0, "maxPct": 10.0, "basis": "max", "note": "Đặt theo quy định quỹ của bạn."},
+}
+
+
+def prop_detect(a):
+    """The preset of an account at a known prop firm (by its company / server name), else None."""
+    name = f"{getattr(a, 'company', '') or ''} {getattr(a, 'server', '') or ''}".lower()
+    if "fivepercent" in name or "5ers" in name or "five percent" in name:
+        return "the5ers-hs"
+    return None
+
+
 class Mt5Account:
     """MT5 login and market data for the app (Live chart source "MT5 (VPS)").
 
@@ -950,6 +969,105 @@ class Mt5Account:
         self._keep_account(a.login, a.server, "", a.company or "", a.name or "", account_mode(mt5, a))
         self.server.save_config()
         self.server.log(f"🔑 MT5 đã được đăng nhập #{a.login} ({a.server}) ngay trên máy (thay #{old}): giữ tài khoản này")
+
+    # ----- "Giới hạn quỹ": a prop account's daily / overall loss limits, with commission and swap counted -----
+
+    def _deal_sums(self, mt5, since_server):
+        """Trading P/L (profit + commission + swap + fee) and its commission / swap, and balance operations, of the
+        deals from `since_server` (MT5 server time) on."""
+        out = {"pl": 0.0, "comm": 0.0, "swap": 0.0, "balanceOps": 0.0, "deposits": []}
+        for d in mt5.history_deals_get(since_server, now() + Mt5.offset_seconds + 86400) or ():
+            if d.type in (mt5.DEAL_TYPE_BUY, mt5.DEAL_TYPE_SELL):
+                comm = (d.commission or 0) + (getattr(d, "fee", 0) or 0)
+                out["pl"] += (d.profit or 0) + comm + (d.swap or 0)
+                out["comm"] += comm
+                out["swap"] += d.swap or 0
+            elif d.type == mt5.DEAL_TYPE_BALANCE:
+                out["balanceOps"] += d.profit or 0
+                out["deposits"].append(d.profit or 0)
+        return out
+
+    def prop(self):
+        """The prop account's limits now: today's floor (from the day's start, MT5 server time) and the overall one
+        (from the starting balance), how much room is left, and the P/L with commission and swap — today and since
+        the start. Turned on by itself for a known prop firm's account (The5ers), else from the settings."""
+        with Mt5.lock:
+            mt5 = self._mt5()
+            a = mt5.account_info()
+            if a is None:
+                raise ValueError("MT5 chưa đăng nhập tài khoản")
+            store = self.cfg.setdefault("prop", {})
+            key = str(a.login)
+            c = store.get(key)
+            detected = prop_detect(a)
+            if c is None and detected:
+                c = store[key] = {"enabled": True, "preset": detected,
+                                  **{k: PROP_PRESETS[detected][k] for k in ("dailyPct", "maxPct", "basis")}}
+                self.server.save_config()
+            base_out = {"ok": True, "login": a.login, "server": a.server, "company": a.company, "detected": detected,
+                        "presets": PROP_PRESETS, "currency": a.currency}
+            if not c or not c.get("enabled"):
+                return dict(base_out, enabled=False)
+            srv_now = now() + Mt5.offset_seconds
+            day0 = int(srv_now // 86400) * 86400  # the MT5 server's midnight (its time), where the day resets
+            today = self._deal_sums(mt5, day0)
+            # The starting balance: as set, else the account's first deposit (read once).
+            if not c.get("size"):
+                first = self._deal_sums(mt5, 0)["deposits"]
+                if first and first[0] > 0:
+                    c["size"] = round(first[0], 2)
+                    self.server.save_config()
+            # Everything since the start, read again once a minute.
+            if time.time() - getattr(self, "_prop_all_at", 0) > 60 or getattr(self, "_prop_all_key", None) != key:
+                self._prop_all, self._prop_all_at, self._prop_all_key = self._deal_sums(mt5, 0), time.time(), key
+            allt = self._prop_all
+            # The day's start: kept once a day (its equity only when read in the first 5 minutes of the day).
+            start_bal = round(a.balance - today["pl"] - today["balanceOps"], 2)
+            day = c.get("day") or {}
+            if day.get("d") != day0:
+                day = {"d": day0, "balance": start_bal, "equity": round(a.equity, 2) if srv_now - day0 < 300 else None}
+                c["day"] = day
+                self.server.save_config()
+            day["balance"] = start_bal  # balance operations / late deals are known now
+            start_eq = day.get("equity")
+            size = float(c.get("size") or a.balance)
+            daily_pct, max_pct = float(c.get("dailyPct", 5)), float(c.get("maxPct", 10))
+            basis = c.get("basis", "max")
+            base = size if basis == "initial" else start_bal if basis == "balance" or start_eq is None else max(start_bal, start_eq)
+            daily_floor = base - base * daily_pct / 100
+            max_floor = size - size * max_pct / 100
+            eq = a.equity
+            out = dict(base_out, enabled=True, preset=c.get("preset", "custom"), size=size, dailyPct=daily_pct, maxPct=max_pct,
+                       basis=basis, balance=a.balance, equity=eq, floating=round(eq - a.balance, 2),
+                       dayStart={"balance": start_bal, "equity": start_eq, "approx": start_eq is None},
+                       dailyBase=round(base, 2), dailyFloor=round(daily_floor, 2), dailyRoom=round(eq - daily_floor, 2),
+                       dailyLimit=round(base * daily_pct / 100, 2), dailyUsed=round(max(0.0, base - eq), 2),
+                       maxFloor=round(max_floor, 2), maxRoom=round(eq - max_floor, 2), maxLimit=round(size * max_pct / 100, 2),
+                       todayPL=round(eq - start_bal, 2), todayClosed=round(today["pl"], 2), todayComm=round(today["comm"], 2),
+                       todaySwap=round(today["swap"], 2), totalPL=round(eq - size, 2), totalClosed=round(allt["pl"], 2),
+                       totalComm=round(allt["comm"], 2), totalSwap=round(allt["swap"], 2),
+                       resetIn=int(day0 + 86400 - srv_now), serverTime=srv_now)
+            return out
+
+    def prop_settings(self, body):
+        with Mt5.lock:
+            a = self._mt5().account_info()
+            if a is None:
+                raise ValueError("MT5 chưa đăng nhập tài khoản")
+            c = self.cfg.setdefault("prop", {}).setdefault(str(a.login), {})
+            if "preset" in body and body["preset"] in PROP_PRESETS:
+                c["preset"] = body["preset"]
+                for k in ("dailyPct", "maxPct", "basis"):
+                    c[k] = PROP_PRESETS[body["preset"]][k]
+            for k in ("dailyPct", "maxPct", "size"):
+                if body.get(k) not in (None, ""):
+                    c[k] = max(0.0, float(body[k]))
+            if body.get("basis") in ("max", "balance", "initial"):
+                c["basis"] = body["basis"]
+            if "enabled" in body:
+                c["enabled"] = bool(body["enabled"])
+            self.server.save_config()
+        return self.prop()
 
     def _server_candidates(self, login):
         acc = self._accounts()
@@ -6408,6 +6526,8 @@ def make_handler(server):
                     return self._send(200, server.mt5_account.history(start, end))
                 if path == "/mt5/ticks":
                     return self._stream_ticks((params.get("symbol") or [""])[0])
+                if path == "/mt5/prop":
+                    return self._send(200, server.mt5_account.prop())
                 if path == "/mt5/trading":
                     symbol = (params.get("symbol") or [None])[0]
                     return self._send(200, server.mt5_account.trading(symbol))
@@ -6517,6 +6637,8 @@ def make_handler(server):
                     return self._send(200, drawings_save(body))
                 if path == "/mt5/forget":
                     return self._send(200, server.mt5_account.forget(body))
+                if path == "/mt5/prop":
+                    return self._send(200, server.mt5_account.prop_settings(body))
                 if path == "/mt5/settings":
                     return self._send(200, server.mt5_account.settings(body))
                 if path == "/mt5/order":

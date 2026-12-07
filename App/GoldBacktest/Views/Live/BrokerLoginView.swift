@@ -62,6 +62,19 @@ struct BrokerTradeView: View {
                                    currency: state.currency ?? "USD", rows: summaryRows(state),
                                    account: (state.mode == "real", "#\(state.login.map { String($0) } ?? "") · \(state.server ?? "")"))
                 }
+                // A prop firm account (The5ers…): its loss limits; any other: one line to say it is one.
+                if let prop = mt5.prop {
+                    Section {
+                        if prop.enabled {
+                            PropLimitsCard(prop: prop) { body in Task { await mt5.savePropSettings(body) } }
+                        } else {
+                            Button("🏦 Đây là tài khoản quỹ: hiện lỗ ngày / lỗ tối đa") {
+                                Task { await mt5.savePropSettings(["enabled": true, "preset": "custom"]) }
+                            }
+                            .font(.footnote)
+                        }
+                    }
+                }
                 if !state.tradingEnabled {
                     Section {
                         Label("Chưa bật đặt lệnh từ app (bật ở trang Đăng nhập).", systemImage: "lock")

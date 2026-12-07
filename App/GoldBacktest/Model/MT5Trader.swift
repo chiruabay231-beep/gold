@@ -11,6 +11,9 @@ import BacktestKit
 @Observable
 final class MT5Trader {
     private(set) var state: MT5TradingState?
+    /// "Giới hạn quỹ" of the account (server 10.4+), every 10 s while it is watched.
+    private(set) var prop: PropState?
+    @ObservationIgnored private var propAt = Date.distantPast
     /// Last refusal or connection problem, shown to the user once.
     var lastError: String?
     private(set) var busy = false
@@ -49,6 +52,15 @@ final class MT5Trader {
         } catch {
             // Polling errors are shown on the chart status; no alert every 2 seconds.
         }
+        if Date().timeIntervalSince(propAt) >= 10 {
+            propAt = Date()
+            prop = try? await client.mt5Prop()
+        }
+    }
+
+    func savePropSettings(_ body: [String: Any]) async {
+        guard let client = RemoteBotSettings.client() else { return }
+        do { prop = try await client.mt5PropSave(body) } catch { lastError = error.localizedDescription }
     }
 
     // MARK: - Orders

@@ -180,6 +180,7 @@
               <div id="chart"></div>
               <div class="tv-legend" id="tvLegend"></div>
               <div class="quick-trade" id="ticket" hidden>
+                <div class="prop-chip" id="propChip" hidden></div>
                 <div class="qt-row">
                 <button class="qt sell" id="sellBtn" type="button"><b id="bidText">—</b><span>BÁN</span></button>
                 <div class="qt-mid">
@@ -258,6 +259,8 @@
           <h3>Tài khoản</h3>
           <div class="stats" id="accountStats"></div>
         </div>
+        <!-- A prop firm account (The5ers…): its daily / overall loss limits and P/L with commission. -->
+        <div class="panel prop-panel" id="propPanel" hidden></div>
         <div class="panel">
           <div class="panel-head"><h3 id="openTitle">Lệnh đang mở</h3><button class="btn btn-ghost btn-small" id="closeAllBtn" hidden>Đóng tất cả ✕</button></div>
           <div id="openList" class="list"></div>

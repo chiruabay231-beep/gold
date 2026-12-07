@@ -2466,10 +2466,93 @@
 
     /* ----- owner: account, positions, orders ----- */
 
+    /** "Giới hạn quỹ": the prop account's limits from the server (every 10 s with the account). */
+    async loadProp() {
+      if (!this.owner || this.propBusy) return;
+      this.propBusy = true;
+      try { this.prop = await this.call("/mt5/prop"); this.propOld = false; }
+      catch (e) { this.prop = null; this.propOld = e.status === 404; }
+      finally { this.propBusy = false; }
+      this.renderProp();
+    },
+
+    renderProp() {
+      const box = $("propPanel"), chip = $("propChip"), p = this.prop;
+      if (!box || !chip) return;
+      const m = (v) => (v == null ? "–" : (v < 0 ? "−" : "") + Math.abs(v).toFixed(2) + "$");
+      const sg = (v) => (v == null ? "–" : (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2) + "$");
+      if (!p || !p.enabled) {
+        chip.hidden = true;
+        // Not a known prop account: one line to turn it on (hidden while the form below is not wanted).
+        box.hidden = !p;
+        if (p) {
+          box.innerHTML = `<div class="panel-head"><h3>🏦 Giới hạn quỹ</h3><button class="btn btn-ghost btn-small" id="propOn" type="button">Đây là tài khoản quỹ</button></div>
+            <p class="muted small">Bật để xem lỗ ngày / lỗ tối đa còn lại của quỹ (The5ers…), lời / lỗ đã tính hoa hồng và swap.</p>`;
+          $("propOn").onclick = (e) => this.propSave(e.currentTarget, { enabled: true, preset: "custom" });
+        }
+        return;
+      }
+      const pr = (p.presets || {})[p.preset] || {};
+      const dailyUsedPct = p.dailyLimit ? Math.min(100, Math.max(0, p.dailyUsed / p.dailyLimit * 100)) : 0;
+      const maxUsed = Math.max(0, p.size - p.equity), maxUsedPct = p.maxLimit ? Math.min(100, maxUsed / p.maxLimit * 100) : 0;
+      const lvl = (pct) => (pct >= 80 ? "bad" : pct >= 50 ? "warn" : "ok");
+      const hh = Math.floor((p.resetIn || 0) / 3600), mm = Math.floor(((p.resetIn || 0) % 3600) / 60);
+      const bar = (label, used, limit, pct, room, floor) => `<div class="prop-row">
+          <div class="prop-top"><b>${label}</b><span class="prop-room ${lvl(pct)}">còn ${m(room)}</span></div>
+          <div class="prop-bar"><i class="${lvl(pct)}" style="width:${pct.toFixed(1)}%"></i></div>
+          <div class="muted small">đã dùng ${m(used)} / ${m(limit)} (${pct.toFixed(0)}%) · equity không được xuống dưới <b>${m(floor)}</b></div></div>`;
+      box.hidden = false;
+      box.innerHTML = `<div class="panel-head"><h3>🏦 Giới hạn quỹ · ${esc(pr.name || "Tự đặt")}</h3><button class="btn btn-ghost btn-small" id="propSet" type="button">⚙ Cài đặt</button></div>
+        ${bar(`Lỗ trong ngày (${p.dailyPct}%)`, p.dailyUsed, p.dailyLimit, dailyUsedPct, p.dailyRoom, p.dailyFloor)}
+        ${bar(`Lỗ tối đa (${p.maxPct}% vốn ${m(p.size)})`, maxUsed, p.maxLimit, maxUsedPct, p.maxRoom, p.maxFloor)}
+        <div class="stats prop-stats">
+          <div class="stat"><span>Hôm nay (cả lệnh đang mở)</span><b class="${p.todayPL >= 0 ? "pos" : "neg"}">${sg(p.todayPL)}</b></div>
+          <div class="stat"><span>Hôm nay đã chốt</span><b class="${p.todayClosed >= 0 ? "pos" : "neg"}">${sg(p.todayClosed)}</b></div>
+          <div class="stat"><span>Hoa hồng / swap hôm nay</span><b>${m(p.todayComm)} / ${m(p.todaySwap)}</b></div>
+          <div class="stat"><span>Từ đầu (equity − vốn)</span><b class="${p.totalPL >= 0 ? "pos" : "neg"}">${sg(p.totalPL)}</b></div>
+          <div class="stat"><span>Đã chốt từ đầu (gồm phí)</span><b class="${p.totalClosed >= 0 ? "pos" : "neg"}">${sg(p.totalClosed)}</b></div>
+          <div class="stat"><span>Tổng hoa hồng / swap</span><b>${m(p.totalComm)} / ${m(p.totalSwap)}</b></div>
+        </div>
+        <p class="muted small">Ngày mới (giờ máy chủ MT5) sau ${hh}h${String(mm).padStart(2, "0")}. Mốc lỗ ngày: ${p.basis === "initial" ? "vốn ban đầu" : p.basis === "balance" ? "balance đầu ngày" : "số lớn hơn của balance / equity đầu ngày"} = ${m(p.dailyBase)}${p.dayStart && p.dayStart.approx && p.basis === "max" ? " (equity đầu ngày chưa ghi được: tạm dùng balance)" : ""}.
+          ${esc(pr.note || "")} Số liệu để tham khảo: quy định chính thức của quỹ là chuẩn.</p>
+        <div id="propForm" hidden></div>`;
+      $("propSet").onclick = () => { const f = $("propForm"); f.hidden = !f.hidden; if (!f.hidden) this.propForm(); };
+      // The chip on the order box: what is left before each limit.
+      const worst = Math.max(dailyUsedPct, maxUsedPct);
+      chip.hidden = false;
+      chip.className = "prop-chip " + lvl(worst);
+      chip.textContent = `🏦 Lỗ ngày còn ${m(p.dailyRoom)} · tối đa còn ${m(p.maxRoom)}`;
+    },
+
+    propForm() {
+      const f = $("propForm"), p = this.prop || {};
+      const presets = p.presets || {};
+      f.innerHTML = `<div class="fields three">
+          <label>Quỹ / chương trình<select id="pfPreset">${Object.entries(presets).map(([k, v]) => `<option value="${k}" ${p.preset === k ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select></label>
+          <label>Vốn ban đầu ($)<input id="pfSize" inputmode="decimal" value="${p.size ?? ""}"></label>
+          <label>Mốc lỗ ngày<select id="pfBasis">${[["max", "Lớn hơn của balance / equity đầu ngày"], ["balance", "Balance đầu ngày"], ["initial", "Vốn ban đầu"]].map(([k, n]) => `<option value="${k}" ${p.basis === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+        </div>
+        <div class="fields three">
+          <label>Lỗ ngày tối đa (%)<input id="pfDaily" inputmode="decimal" value="${p.dailyPct ?? ""}"></label>
+          <label>Lỗ tối đa (%)<input id="pfMax" inputmode="decimal" value="${p.maxPct ?? ""}"></label>
+          <label>&nbsp;<button class="btn btn-gold" id="pfSave" type="button">Lưu</button></label>
+        </div>
+        <div class="row-btns"><button class="btn btn-ghost btn-small" id="pfOff" type="button">Không phải tài khoản quỹ (ẩn)</button></div>`;
+      $("pfPreset").onchange = (e) => this.propSave(null, { preset: e.target.value });
+      $("pfSave").onclick = (e) => this.propSave(e.currentTarget, { size: num($("pfSize").value), dailyPct: num($("pfDaily").value), maxPct: num($("pfMax").value), basis: $("pfBasis").value });
+      $("pfOff").onclick = (e) => this.propSave(e.currentTarget, { enabled: false });
+    },
+
+    async propSave(button, body) {
+      const r = button ? await act(button, () => this.call("/mt5/prop", body), "Đã lưu") : await this.call("/mt5/prop", body).catch((e) => { toast(plain(e.message), true); return null; });
+      if (r) { this.prop = r; this.renderProp(); }
+    },
+
     async refreshOwner() {
       const sym = this.symbol;
       const t = await this.call("/mt5/trading");
       this.account = t;
+      if (!this.propAt || Date.now() - this.propAt > 10000) { this.propAt = Date.now(); this.loadProp(); }
       this.positions = t.positions || [];
       this.orders = t.orders || [];
       this.watchTrades(t);

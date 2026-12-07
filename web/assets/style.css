@@ -1374,3 +1374,14 @@ html[data-theme="light"] .fav-bar button.on { color: #9a6a00; background: rgba(2
 /* "Tự ngang / Giữ xiên" on the drawing bar: one tap to switch. */
 .db-level { font: 600 12px/1 var(--font); padding: 0 8px; white-space: nowrap; }
 .db-level.on { color: var(--gold); }
+
+/* "Giới hạn quỹ": a prop account's loss limits. */
+.prop-panel .prop-row { margin: 8px 0 10px; }
+.prop-panel .prop-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.prop-room.ok { color: var(--up); } .prop-room.warn { color: #f5a524; } .prop-room.bad { color: var(--down); }
+.prop-bar { height: 8px; border-radius: 6px; background: var(--bg2); overflow: hidden; margin: 5px 0 3px; border: 1px solid var(--line); }
+.prop-bar i { display: block; height: 100%; border-radius: 6px; }
+.prop-bar i.ok { background: var(--up); } .prop-bar i.warn { background: #f5a524; } .prop-bar i.bad { background: var(--down); }
+.prop-stats { margin-top: 6px; }
+.prop-chip { font: 600 11.5px/1.2 var(--font); padding: 4px 8px; border-radius: 8px; margin-bottom: 5px; text-align: center; background: var(--bg2); border: 1px solid var(--line); }
+.prop-chip.ok { color: var(--up); } .prop-chip.warn { color: #f5a524; } .prop-chip.bad { color: var(--down); border-color: var(--down); }
