@@ -185,6 +185,8 @@ struct BrokerLoginView: View {
 
     enum Broker: String, CaseIterable, Identifiable {
         case exness = "Exness"
+        /// The5ers' funded / challenge accounts (MT5, server "FivePercentOnline-Real" as their e-mail gives it).
+        case the5ers = "The5ers"
         case other = "Sàn MT5 khác"
         var id: String { rawValue }
     }
@@ -367,7 +369,7 @@ struct BrokerLoginView: View {
                 withAnimation { showAddForm = !formOpen }
             } label: {
                 HStack {
-                    Label("Thêm tài khoản Exness / MT5", systemImage: "person.crop.circle.badge.plus")
+                    Label("Thêm tài khoản Exness / The5ers / MT5", systemImage: "person.crop.circle.badge.plus")
                     Spacer()
                     Image(systemName: "chevron.down")
                         .font(.footnote.weight(.semibold))
@@ -381,9 +383,18 @@ struct BrokerLoginView: View {
                 }
                 .pickerStyle(.segmented)
                 HStack {
-                    TextField(broker == .exness ? "Server (để trống = tự tìm), vd Exness-MT5Trial7" : "Server (để trống = tự tìm)", text: $server)
+                    TextField(broker == .exness ? "Server (để trống = tự tìm), vd Exness-MT5Trial7"
+                              : broker == .the5ers ? "Server trong email The5ers, vd FivePercentOnline-Real" : "Server (để trống = tự tìm)",
+                              text: $server)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                    if broker == .the5ers {
+                        Menu {
+                            Button("FivePercentOnline-Real") { server = "FivePercentOnline-Real" }
+                        } label: {
+                            Image(systemName: "list.bullet.circle")
+                        }
+                    }
                     if broker == .exness {
                         Menu {
                             Button("Demo: Exness-MT5Trial…") { server = "Exness-MT5Trial" }
@@ -398,7 +409,7 @@ struct BrokerLoginView: View {
                 Toggle("Lưu để chuyển nhanh", isOn: $remember)
                 Button {
                     Task { await signIn(login: login, password: password, server: server,
-                                        brokerName: broker == .exness ? Broker.exness.rawValue : "MT5") }
+                                        brokerName: broker == .other ? "MT5" : broker.rawValue) }
                 } label: {
                     HStack {
                         Spacer()
@@ -415,6 +426,8 @@ struct BrokerLoginView: View {
             if formOpen {
                 Text(broker == .exness
                      ? "Server và số tài khoản: Exness Personal Area → tài khoản → Thông tin. Đặt lệnh cần mật khẩu chính (không phải investor)."
+                     : broker == .the5ers
+                     ? "Số tài khoản, mật khẩu và server: trong email The5ers gửi khi cấp tài khoản (hoặc trang quản lý của The5ers). Lần đầu: trên máy Windows mở MT5 → Tệp → Mở tài khoản → gõ \"The5ers\" / \"Five Percent\" → Tiếp → Huỷ, để MT5 biết server của The5ers. Lệnh đặt từ app được tính là lệnh tự động (EA): kiểm tra quy định của The5ers; luôn đặt SL."
                      : "Cần cài MT5 của sàn đó trên VPS và đăng nhập một lần trong MT5.")
             }
         }

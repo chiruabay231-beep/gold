@@ -920,7 +920,7 @@ class Mt5Account:
         return self.status()
 
     # Servers worth trying when none is typed (the MT5 on the VPS must know them).
-    KNOWN_SERVERS = ("EZSquare-Server",)
+    KNOWN_SERVERS = ("EZSquare-Server", "FivePercentOnline-Real")
 
     def _server_candidates(self, login):
         acc = self._accounts()

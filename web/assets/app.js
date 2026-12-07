@@ -5602,16 +5602,20 @@
       box.innerHTML = `<div class="panel-head"><h3>Tài khoản MT5</h3>${t.login ? '<button class="btn btn-ghost btn-small" id="mtOut" type="button">Đăng xuất</button>' : ""}</div>
         ${list == null ? '<p class="muted small">Máy chủ chưa có danh sách tài khoản chung (cần cập nhật máy chủ lên bản 3.7). Vẫn đăng nhập được ở dưới.</p>' : ""}
         ${rows ? `<div class="list">${rows}</div>` : list ? '<p class="muted small">Chưa có tài khoản nào. Thêm ở dưới (tài khoản đã đăng nhập trên app cũng hiện ở đây sau khi mở app một lần).</p>' : ""}
-        <details class="acct-add" ${list && list.length ? "" : "open"}><summary>＋ Thêm tài khoản Exness / MT5</summary>
+        <details class="acct-add" ${list && list.length ? "" : "open"}><summary>＋ Thêm tài khoản Exness / The5ers / MT5</summary>
+        <div class="row-btns"><button class="btn btn-ghost btn-small" id="mtThe5ers" type="button">Quỹ The5ers: điền server FivePercentOnline-Real</button></div>
         <div class="fields two">
           <label>Số tài khoản<input id="mtLogin" inputmode="numeric" autocomplete="username"></label>
           <label>Mật khẩu chính (không phải investor)<input id="mtPass" type="password" autocomplete="current-password"></label>
         </div>
         <div class="fields"><label>Server <span class="muted small">(để trống = tự tìm)</span><input id="mtServer" list="mtServers" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Tự động: server đã dùng, EZSquare-Server…"></label></div>
-        <datalist id="mtServers">${[...new Set([...(list || []).map((a) => a.server), "EZSquare-Server", "Exness-MT5Trial", "Exness-MT5Real"])].map((v) => `<option value="${esc(v)}">`).join("")}</datalist>
+        <datalist id="mtServers">${[...new Set([...(list || []).map((a) => a.server), "EZSquare-Server", "Exness-MT5Trial", "Exness-MT5Real", "FivePercentOnline-Real"])].map((v) => `<option value="${esc(v)}">`).join("")}</datalist>
         <label class="toggle"><span>Lưu để chuyển nhanh (máy chủ giữ mật khẩu, dùng chung với app)</span><span class="switch"><input type="checkbox" id="mtRemember" checked><span></span></span></label>
         <button class="btn btn-gold wide" id="mtIn" type="button">Đăng nhập</button>
-        <p class="muted small">Sàn khác Exness (vd EZSquare): MT5 trên VPS phải tìm được server đó trước — trong MT5: Tệp → Mở tài khoản → tìm tên sàn → đăng nhập một lần.</p></details>`;
+        <p class="muted small">Sàn khác Exness (vd EZSquare, The5ers): MT5 trên VPS phải tìm được server đó trước — trong MT5: Tệp → Mở tài khoản → tìm tên sàn (The5ers: "The5ers" / "Five Percent") → Tiếp → Huỷ.
+          The5ers: số tài khoản, mật khẩu, server trong email cấp tài khoản; lệnh từ web / app được tính là lệnh tự động (EA) — xem quy định của The5ers, luôn đặt SL.</p></details>`;
+      const t5 = $("mtThe5ers");
+      if (t5) t5.onclick = () => { $("mtServer").value = "FivePercentOnline-Real"; $("mtLogin").focus(); };
       const after = async (r, what) => {
         if (!r) return;
         this.htfData = null;
