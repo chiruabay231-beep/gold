@@ -34,7 +34,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "10.1"
+VERSION = "10.2"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -165,6 +165,18 @@ def merge(defaults, values):
         else:
             out[key] = value
     return out
+
+
+def account_mode(mt5, a):
+    """"real", "demo" or "contest" for an MT5 account. Real when MT5 says so OR its server is a real one
+    (Exness-MT5Real6, FivePercentOnline-Real…): some accounts on a broker's real server come back as "contest",
+    which was shown as demo — and let a demo-only bot through on real money. Safer read as real."""
+    if a is None:
+        return ""
+    srv = str(getattr(a, "server", "") or "").lower()
+    if a.trade_mode == mt5.ACCOUNT_TRADE_MODE_REAL or ("real" in srv and "trial" not in srv and "demo" not in srv):
+        return "real"
+    return "demo" if a.trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO else "contest"
 
 
 NET_LOCK = threading.Lock()
@@ -854,7 +866,7 @@ class Mt5Account:
             if a is None:
                 return {"ok": True, "connected": False, "error": f"MT5 chưa đăng nhập tài khoản: {mt5.last_error()}",
                         "terminal": t.name if t else None}
-            mode = {mt5.ACCOUNT_TRADE_MODE_DEMO: "demo", mt5.ACCOUNT_TRADE_MODE_REAL: "real"}.get(a.trade_mode, "contest")
+            mode = account_mode(mt5, a)
             return {"ok": True, "connected": bool(t.connected) if t else True, "login": a.login, "server": a.server,
                     "name": a.name, "company": a.company, "currency": a.currency, "balance": a.balance,
                     "equity": a.equity, "leverage": a.leverage, "mode": mode, "tradeAllowed": bool(a.trade_allowed),
@@ -907,7 +919,7 @@ class Mt5Account:
             if body.get("remember", True):
                 self.cfg.update(login=login, password=password, server=server)
                 a = mt5.account_info()
-                mode = ({mt5.ACCOUNT_TRADE_MODE_DEMO: "demo", mt5.ACCOUNT_TRADE_MODE_REAL: "real"}.get(a.trade_mode, "contest")) if a else ""
+                mode = (account_mode(mt5, a)) if a else ""
                 self._keep_account(login, server, password, body.get("broker") or (a.company if a else ""), a.name if a else "", mode)
                 if body.get("path"):
                     self.cfg["path"] = str(body["path"])
@@ -1017,7 +1029,7 @@ class Mt5Account:
             raise ValueError("MT5 chưa đăng nhập tài khoản")
         if not self.cfg.get("trading_enabled"):
             raise ValueError("Chưa cho phép đặt lệnh: bật \"Cho phép đặt lệnh từ app\" ở Giao dịch → Đăng nhập sàn")
-        if a.trade_mode == mt5.ACCOUNT_TRADE_MODE_REAL and not self.cfg.get("allow_real_account"):
+        if account_mode(mt5, a) == "real" and not self.cfg.get("allow_real_account"):
             raise ValueError("Đây là tài khoản THẬT: bật \"Cho phép tài khoản thật\" ở Giao dịch → Đăng nhập sàn")
         if not a.trade_allowed:
             raise ValueError("Tài khoản không cho giao dịch (đang dùng mật khẩu investor? cần mật khẩu chính)")
@@ -1087,7 +1099,7 @@ class Mt5Account:
                               "reason": {mt5.DEAL_REASON_SL: "stop", mt5.DEAL_REASON_TP: "target"}.get(d.reason, "manual")})
             mode = None
             if a is not None:
-                mode = {mt5.ACCOUNT_TRADE_MODE_DEMO: "demo", mt5.ACCOUNT_TRADE_MODE_REAL: "real"}.get(a.trade_mode, "contest")
+                mode = account_mode(mt5, a)
             return {"ok": True, "positions": positions, "orders": orders, "deals": deals[-30:],
                     "balance": a.balance if a else None, "equity": a.equity if a else None,
                     "margin": a.margin if a else None, "marginFree": a.margin_free if a else None,
@@ -1393,7 +1405,7 @@ class Mt5Account:
                 "time": float(t.time) - Mt5.offset_seconds, "digits": info.digits if info else 2,
                 "contractSize": info.trade_contract_size if info else contract_size(own),
                 "login": a.login if a else None, "server": a.server if a else "",
-                "mode": ({mt5.ACCOUNT_TRADE_MODE_DEMO: "demo", mt5.ACCOUNT_TRADE_MODE_REAL: "real"}.get(a.trade_mode, "contest")) if a else ""}
+                "mode": (account_mode(mt5, a)) if a else ""}
 
     def second_candles(self, symbol, sec, count, before=None):
         """Second bars (5s, 10s, 15s, 30s…) built from MT5's own ticks (bid), which MT5 does not keep as bars:
@@ -1592,7 +1604,7 @@ class CopyWorker:
         a = mt5.account_info()
         if a is None:
             return {"ok": False, "error": f"MT5 mất đăng nhập ({mt5.last_error()})"}
-        mode = {mt5.ACCOUNT_TRADE_MODE_DEMO: "demo", mt5.ACCOUNT_TRADE_MODE_REAL: "real"}.get(a.trade_mode, "contest")
+        mode = account_mode(mt5, a)
         mine = [p for p in (mt5.positions_get() or ()) if p.magic == COPY_MAGIC]
         return {"ok": True, "login": a.login, "server": a.server, "balance": a.balance, "equity": a.equity,
                 "currency": a.currency, "mode": mode, "positions": len(mine),
@@ -2186,7 +2198,7 @@ class Mt5Broker:
             raise RuntimeError(f"MT5 chưa đăng nhập: {self.mt5.last_error()}")
         if not cfg.get("trading_enabled"):
             raise RuntimeError("Đặt lệnh MT5 đang tắt: sửa config.json → mt5.trading_enabled = true")
-        if info.trade_mode == self.mt5.ACCOUNT_TRADE_MODE_REAL and not cfg.get("allow_real_account"):
+        if account_mode(self.mt5, info) == "real" and not cfg.get("allow_real_account"):
             raise RuntimeError("Đây là tài khoản THẬT: sửa config.json → mt5.allow_real_account = true nếu chắc chắn")
         if not info.trade_allowed:
             raise RuntimeError("Tài khoản MT5 không cho phép giao dịch (đang dùng mật khẩu investor?)")
@@ -2198,8 +2210,7 @@ class Mt5Broker:
         info = self.mt5.account_info()
         if info is None:
             return "mt5"
-        return {self.mt5.ACCOUNT_TRADE_MODE_DEMO: "demo", self.mt5.ACCOUNT_TRADE_MODE_REAL: "real"}.get(
-            info.trade_mode, "contest")
+        return account_mode(self.mt5, info)
 
     def _mine(self, symbol=None):
         rows = self.mt5.positions_get(symbol=symbol) if symbol else self.mt5.positions_get()
@@ -4282,7 +4293,7 @@ class GridBot(TickBot):
     def _real_account(mt5):
         """The MT5 account when it is a real (live money) one, else None."""
         a = mt5.account_info()
-        return a if a is not None and a.trade_mode == mt5.ACCOUNT_TRADE_MODE_REAL else None
+        return a if account_mode(mt5, a) == "real" else None
 
     def restart(self, why):
         """"Bắt đầu lại": the history and statistics from now on, and the bot's own rests and counters cleared."""
