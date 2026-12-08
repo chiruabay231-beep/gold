@@ -2214,7 +2214,7 @@ struct CandleChart: View {
     /// (same entry) moves on to the next one.
     private func nextLineGroup(at location: CGPoint, layout: Layout) -> String? {
         let s = scale(layout: layout)
-        let near = priceLines.filter { abs(s.y($0.price) - location.y) < 16 }
+        let near = priceLines.filter { abs(s.y($0.price) - location.y) < 24 }
             .sorted { abs(s.y($0.price) - location.y) < abs(s.y($1.price) - location.y) }
         var groups: [String] = []
         for line in near where !groups.contains(Self.lineGroup(line.id)) { groups.append(Self.lineGroup(line.id)) }
@@ -2237,8 +2237,9 @@ struct CandleChart: View {
             .filter { line in
                 let group = Self.lineGroup(line.id)
                 // Only the selected order's lines move (tap its entry first).
+                // A finger's width either side (it was 16 pt: an SL / TP was easy to miss and the chart panned).
                 return line.draggable && (group == activeLineGroup || Self.alwaysDraggable(group))
-                    && abs(s.y(line.price) - location.y) < 16
+                    && abs(s.y(line.price) - location.y) < 28
             }
             .min { abs(s.y($0.price) - location.y) < abs(s.y($1.price) - location.y) }
     }

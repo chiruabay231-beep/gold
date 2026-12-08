@@ -6890,15 +6890,17 @@
       const wrap = $("chartWrap");
       const rel = (e) => { const r = wrap.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
       const paneWidth = () => this.chart.timeScale().width();
-      const hit = (y, keys, x) => {
+      // A trade line within `reach` px of the pointer (wider for a finger): the nearest one. A line drawn from
+      // its entry bar on is taken a good way left of it too.
+      const hit = (y, keys, x, reach = 12) => {
         let best = null;
         for (const w of this.lineCache || []) {
           if (!keys(w.key)) continue;
-          if (x != null && w.drawn && x < this.tradeLineStart(w.from, paneWidth()).x0 - 10) continue;
+          if (x != null && w.drawn && x < this.tradeLineStart(w.from, paneWidth()).x0 - 60) continue;
           const ly = this.series.priceToCoordinate(w.price);
           if (ly == null) continue;
           const dist = Math.abs(ly - y);
-          if (dist < (best ? best.dist : 12)) best = { w, dist };
+          if (dist < (best ? best.dist : reach)) best = { w, dist };
         }
         return best && best.w;
       };
@@ -6951,7 +6953,11 @@
           lock(true); e.stopPropagation(); e.preventDefault();
           return;
         }
-        const r = this.drawings ? this.drawings.down(x, y, e) : false;
+        // The picked order's SL / TP / entry line first, a finger's width either side: a drawing under it (a zone,
+        // a level) no longer takes the press, so the line moves (it was the drawing that got picked before).
+        const reach = e.pointerType === "mouse" ? 14 : 26;
+        const near = !(this.drawings && (this.drawings.tool || this.drawings.pending)) ? hit(y, draggable, x, reach) : null;
+        const r = near ? false : this.drawings ? this.drawings.down(x, y, e) : false;
         // A press elsewhere let the box's drawings go.
         this.renderBoxBar();
         if (r === true) {
@@ -6959,7 +6965,7 @@
           clearTimeout(longPress);
           return;
         }
-        const w = hit(y, draggable, x);
+        const w = near || hit(y, draggable, x, reach);
         if (!w) return;
         // Not moved until the finger has gone 8 px up or down: a tap or a shaky press changes nothing.
         this.drag = { key: w.key, price: w.price, start: w.price, base: w.key, pull: /^(pos:\d+|rp:\w+):entry$/.test(w.key), pid: e.pointerId, y0: e.clientY, armed: false };
@@ -6973,10 +6979,12 @@
         const { x, y } = rel(e);
         if (this.drawings && this.drawings.pending) { this.drawings.move(x, y, e); return; }
         if (e.pointerType !== "mouse") return;
-        const overDrawing = this.drawings && x <= paneWidth() && this.drawings.hitTest(x, y, 8);
+        // Over the picked order's line: it is what a press takes (see above), so its cursor wins.
+        const overLine = x <= paneWidth() && hit(y, draggable, x, 14);
+        const overDrawing = !overLine && this.drawings && x <= paneWidth() && this.drawings.hitTest(x, y, 8);
         if (this.drawings) this.drawings.hover(overDrawing ? overDrawing.d.id : null);
         wrap.style.cursor = this.drawings && this.drawings.tool ? "crosshair"
-          : overDrawing ? "move" : x <= paneWidth() && hit(y, draggable, x) ? "ns-resize" : "";
+          : overLine ? "ns-resize" : overDrawing ? "move" : "";
       });
       wrap.addEventListener("pointerleave", () => { if (this.drawings) this.drawings.hover(null); });
       window.addEventListener("pointermove", (e) => {
