@@ -9074,6 +9074,7 @@
             + `<div class="fr">${chk("dayOfWeek")}<span class="grow">Nhãn thứ trong tuần</span>${selI("dowPos", [["bottom", "Dưới"], ["top", "Trên"]])}${selI("dowAt", [["midnight", "Nửa đêm"], ["midday", "Giữa trưa"]])}</div>`
             + tog("dowHideWeekend", "Ẩn nhãn T7 / CN")
             + `<div class="fr">${chk("nextDay")}<span class="grow">Đường dọc bắt đầu ngày hôm sau (giờ VN, đếm ngược)</span>${sw("nextDayColor")}</div>`
+            + `<div class="fr"><span class="grow">Ngày mới bắt đầu lúc</span>${selI("dayOpenHour", [[18, "18:00 New York — vàng mở cửa (6h sáng VN, mùa hè 5h)"], [17, "17:00 New York (5h / 4h sáng VN)"], [0, "0:00 New York (12h / 11h trưa VN)"]])}</div>`
             + tog("dayOpenLines", "Giữ đường dọc ở mỗi lần mở nến ngày (ngày/tháng + giờ VN)")
             + note("Open: giá mở ngày (DO) / tuần (WO) / tháng (MO) hiện tại. High/Low: đỉnh – đáy của ngày / tuần / tháng trước (PDH–PDL, PWH–PWL, PMH–PML). Midline: giữa của chúng (PDM, PWM, PMM). Divider: vạch dọc nơi mỗi ngày / tuần / tháng bắt đầu. Ngày tính theo múi giờ ở tab Hiển thị (ICT: 0h New York). Hiện ở mọi khung nhỏ hơn kỳ đó.")
             + head("FVG đầu tuần (M1, thứ 2)") + tog("weekFvg", "FVG M1 đầu tiên của thứ 2 sau giờ bên dưới, kẻ tới hết tuần")

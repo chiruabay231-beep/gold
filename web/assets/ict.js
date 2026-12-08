@@ -49,6 +49,9 @@
       nextDay: true, nextDayColor: "#f5a524",
       // A vertical line at every day's open (the daily candle's start, as "Ngày mới"), kept on the past days.
       dayOpenLines: true,
+      // Where those days start, in hours of the indicator's time zone (New York): 18 = gold's daily open after the
+      // CME break (6:00 Vietnam in winter, 5:00 in summer); 0 = midnight there.
+      dayOpenHour: 18,
       // Weekday names under (or over) each day, at its midnight or midday; weekends can be left out.
       dayOfWeek: false, dowPos: "bottom", dowAt: "midnight", dowHideWeekend: false,
       rangeTable: false, rangeAvg: 5,
@@ -504,17 +507,23 @@
     if (show.daily && cfg.daily && sec < 86400) out.levels.push(...dailyLevels(c, ck, cfg));
     if (!show.killzones) return out;
     periodLevels(c, ck, sec, cfg, out);
+    // The trading day: from dayOpenHour in the indicator's zone (18:00 New York = gold's open, summer time followed).
+    const zone = cfg.timeZone, openSec = (cfg.dayOpenHour != null ? +cfg.dayOpenHour : 18) * 3600;
+    const tradeDay = (t) => Math.floor((t + offsetSeconds(t, zone) - openSec) / 86400);
     out.dayOpens = [];
     if (cfg.dayOpenLines && sec < 86400) {
-      const id = ck.day;
-      for (let i = 1; i < n; i++) if (id[i] !== id[i - 1]) out.dayOpens.push({ index: i, time: c[i].time });
+      let prev = tradeDay(c[0].time);
+      for (let i = 1; i < n; i++) {
+        const d = tradeDay(c[i].time);
+        if (d !== prev) out.dayOpens.push({ index: i, time: d * 86400 + openSec - offsetSeconds(c[i].time, zone) });
+        prev = d;
+      }
     }
     if (cfg.nextDay && sec < 86400) {
-      // The next day of the indicator's time zone (as the D lines): its start and its place right of the last bar.
-      const tl = c[n - 1].time, zone = cfg.timeZone;
-      const day = Math.floor((tl + offsetSeconds(tl, zone)) / 86400) + 1;
-      let t = day * 86400 - offsetSeconds(tl, zone);
-      t = day * 86400 - offsetSeconds(t, zone);
+      // The next trading day: its start (dayOpenHour there) and its place right of the last bar.
+      const tl = c[n - 1].time, day = tradeDay(tl) + 1;
+      let t = day * 86400 + openSec - offsetSeconds(tl, zone);
+      t = day * 86400 + openSec - offsetSeconds(t, zone);
       out.nextDay = { time: t, index: n - 1 + (t - tl) / sec };
     }
     if (cfg.weekFvg && sec < 86400) {
