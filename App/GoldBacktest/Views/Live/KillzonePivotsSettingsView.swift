@@ -40,6 +40,7 @@ struct KillzonePivotsSettingsView: View {
                 pivots
                 lineWidths
                 opens
+                dayOpens
                 timestamps
                 cutoff
                 periods
@@ -439,6 +440,22 @@ struct KillzonePivotsSettingsView: View {
                 markRow($settings.config.opens[index], color: $settings.openColors[index])
             }
             stylePicker("Nét", selection: $settings.openStyle)
+        }
+    }
+
+    private var dayOpens: some View {
+        Section {
+            Toggle("Đường dọc ngày mới", isOn: $settings.dayOpenLines)
+            Picker("Ngày mới bắt đầu lúc", selection: $settings.dayOpenHour) {
+                Text("18:00 New York — vàng mở cửa (6h sáng VN, mùa hè 5h)").tag(18.0)
+                Text("17:00 New York (5h / 4h sáng VN)").tag(17.0)
+                Text("0:00 New York (12h / 11h trưa VN)").tag(0.0)
+            }
+            colorRow("Màu", color: $settings.dayOpenColor)
+        } header: {
+            Text("Ngày mới")
+        } footer: {
+            Text("Đường gạch ở giờ mở cửa mỗi ngày giao dịch, ghi ngày và giờ Việt Nam ở trên (như web).")
         }
     }
 

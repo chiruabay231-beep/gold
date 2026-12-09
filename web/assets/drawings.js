@@ -451,12 +451,11 @@
       const touch = e.pointerType !== "mouse";
       this.lastEvent = e;
       this.clearMulti();
-      // "Thêm chữ" on the picked line / rectangle: a tap there types its text right on the chart.
+      // "Thêm chữ" on the picked line / rectangle: a TAP there types its text right on the chart — only once the
+      // press is let go without moving (see up), so pressing there still drags the drawing or its ends (a short
+      // line's ends sit right by it).
       const at = this.addAt;
-      if (!this.tool && at && at.id === this.selected && Math.hypot(x - at.x, y - at.y) <= at.r) {
-        const d = this.list.find((x2) => x2.id === at.id);
-        if (d && !d.locked && !this.lockAll) { this.inlineText(d, at); return true; }
-      }
+      this.addTap = !this.tool && at && at.id === this.selected && Math.hypot(x - at.x, y - at.y) <= at.r ? at : null;
       if (this.tool) {
         const spec = TOOLS[this.tool];
         const pt = this.point(x, y, this.snapMode(e));
@@ -614,8 +613,13 @@
     }
 
     up() {
-      const g = this.gesture;
+      const g = this.gesture, tap = this.addTap;
       this.gesture = null;
+      this.addTap = null;
+      if (tap && (!g || (!g.moved && g.kind !== "create"))) {
+        const d = this.list.find((x2) => x2.id === tap.id);
+        if (d && !d.locked && !this.lockAll) { this.inlineText(d, tap); this.update(); return true; }
+      }
       if (!g) return false;
       if (g.kind === "rotline" && g.moved) {
         // Each end onto the nearest candle's wick tip (its high or low) within 26 px, on that candle.
@@ -881,6 +885,8 @@
         m = [(L[0] + R[0]) / 2, (L[1] + R[1]) / 2];
         ang = Math.atan2(R[1] - L[1], R[0] - L[0]);
       }
+      // Too small a line / box to hold it beside its ends (they are dragged there): no "Thêm chữ" (settings → Văn bản).
+      if (pts.length > 1 && d.tool !== "horizontalLine" && d.tool !== "horizontalRay" && Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) < 110) return;
       g.save();
       g.font = this.font(d);
       const label = "Thêm chữ", tw = g.measureText(d.text || label).width;

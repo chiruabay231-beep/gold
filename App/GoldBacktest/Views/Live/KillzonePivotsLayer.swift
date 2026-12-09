@@ -25,6 +25,11 @@ struct KillzonePivotsSettings: Codable, Hashable {
     var openStyle = LineStyle.dashed
     var timestampColor = RGBAColor(red: 0.471, green: 0.482, blue: 0.525)
     var timestampStyle = LineStyle.dotted
+    /// "Ngày mới": a dashed line at each trading day's open (dayOpenHour in New York, summer time followed: 18:00 =
+    /// gold's open after the daily break, 6:00 in Vietnam in winter / 5:00 in summer), its date and VN time on top.
+    var dayOpenLines = true
+    var dayOpenHour = 18.0
+    var dayOpenColor = RGBAColor(red: 0.961, green: 0.647, blue: 0.141)
     /// D/W/M lines: one colour per period, one style and width for all.
     var dayLinesColor = RGBAColor(red: 0.471, green: 0.482, blue: 0.525)
     var weekLinesColor = RGBAColor(red: 0.949, green: 0.212, blue: 0.271)
@@ -86,6 +91,9 @@ struct KillzonePivotsSettings: Codable, Hashable {
         lineScale = try c.decodeIfPresent(Double.self, forKey: .lineScale) ?? d.lineScale
         boxBorderWidth = try c.decodeIfPresent(Double.self, forKey: .boxBorderWidth) ?? d.boxBorderWidth
         pivotStyle = try c.decodeIfPresent(LineStyle.self, forKey: .pivotStyle) ?? d.pivotStyle
+        dayOpenLines = try c.decodeIfPresent(Bool.self, forKey: .dayOpenLines) ?? d.dayOpenLines
+        dayOpenHour = try c.decodeIfPresent(Double.self, forKey: .dayOpenHour) ?? d.dayOpenHour
+        dayOpenColor = try c.decodeIfPresent(RGBAColor.self, forKey: .dayOpenColor) ?? d.dayOpenColor
         mitigatedStyle = try c.decodeIfPresent(LineStyle.self, forKey: .mitigatedStyle) ?? d.mitigatedStyle
         openColors = try c.decodeIfPresent([RGBAColor].self, forKey: .openColors) ?? d.openColors
         openStyle = try c.decodeIfPresent(LineStyle.self, forKey: .openStyle) ?? d.openStyle
@@ -289,10 +297,40 @@ struct KillzonePivotsLayer {
             verticalLines.append(ChartVerticalLine(index: divider.index, color: settings.linesColor(divider.period).opacity(0.6),
                                                    dash: settings.periodStyle.dash, width: CGFloat(settings.periodWidth)))
         }
+        if settings.dayOpenLines, barInterval < 86_400, candles.count > 1 {
+            verticalLines += Self.dayOpens(candles, openHour: settings.dayOpenHour, color: settings.dayOpenColor.color)
+        }
         for label in output.dayLabels {
             notes.append(ChartNote(index: label.index, text: Self.weekdays[label.weekday], color: settings.labelColor.color,
                                    top: config.dayOfWeekOnTop))
         }
+    }
+}
+
+extension KillzonePivotsLayer {
+    /// Each trading day's start on the bars: where the day counted from `openHour` in New York changes.
+    static func dayOpens(_ candles: [Candle], openHour: Double, color: Color) -> [ChartVerticalLine] {
+        guard let ny = TimeZone(identifier: "America/New_York") else { return [] }
+        let open = openHour * 3600
+        func day(_ t: Date) -> Int {
+            Int(floor((t.timeIntervalSince1970 + Double(ny.secondsFromGMT(for: t)) - open) / 86_400))
+        }
+        let vn = DateFormatter()
+        vn.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh")
+        vn.dateFormat = "dd/MM HH:mm"
+        var out: [ChartVerticalLine] = []
+        var prev = day(candles[0].time)
+        for i in 1..<candles.count {
+            let d = day(candles[i].time)
+            guard d != prev else { continue }
+            prev = d
+            // The open itself (the first bar may start a little after it, e.g. after a gap).
+            var at = Double(d) * 86_400 + open - Double(ny.secondsFromGMT(for: candles[i].time))
+            at = Double(d) * 86_400 + open - Double(ny.secondsFromGMT(for: Date(timeIntervalSince1970: at)))
+            out.append(ChartVerticalLine(index: i, color: color.opacity(0.6), dash: [4, 4],
+                                         label: vn.string(from: Date(timeIntervalSince1970: at)), width: 1))
+        }
+        return out
     }
 }
 
