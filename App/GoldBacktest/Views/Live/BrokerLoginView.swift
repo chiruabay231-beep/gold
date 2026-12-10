@@ -62,6 +62,9 @@ struct BrokerTradeView: View {
                                    currency: state.currency ?? "USD", rows: summaryRows(state),
                                    account: (state.mode == "real", "#\(state.login.map { String($0) } ?? "") · \(state.server ?? "")"))
                 }
+                if let day = mt5.dayLock {
+                    Section { DayLockCard(state: day) { body in Task { await mt5.saveDayLock(body) } } }
+                }
                 // A prop firm account (The5ers…): its loss limits; any other: one line to say it is one.
                 if let prop = mt5.prop {
                     Section {

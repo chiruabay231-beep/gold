@@ -2543,6 +2543,49 @@
       $("pfOff").onclick = (e) => this.propSave(e.currentTarget, { enabled: false });
     },
 
+    /** "Mục tiêu ngày": the server's day target / lock (server 10.5+). */
+    async loadDayLock() {
+      if (!this.owner) return;
+      try { this.dayLock = await this.call("/mt5/daylock"); } catch { this.dayLock = null; }
+      this.renderDayLock();
+    },
+
+    renderDayLock() {
+      const box = $("dayPanel"), chip = $("dayChip"), d = this.dayLock;
+      if (!box || !chip) return;
+      box.hidden = !d;
+      if (!d) { chip.hidden = true; return; }
+      const sg = (v) => (v == null ? "–" : (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2) + "$");
+      const pct = d.target > 0 ? Math.max(0, Math.min(100, (d.closed / d.target) * 100)) : 0;
+      const hh = Math.floor((d.resetIn || 0) / 3600), mm = Math.floor(((d.resetIn || 0) % 3600) / 60);
+      box.innerHTML = `<div class="panel-head"><h3>🎯 Mục tiêu ngày</h3>${d.locked ? '<span class="badge real">🔒 ĐÃ KHOÁ</span>' : ""}</div>
+        ${d.locked ? `<p class="warn">🔒 Không đặt được lệnh mới tới <b>${esc(d.untilText)}</b> (giờ VN) — ${esc(d.why)}. Lệnh đang mở vẫn đóng / dời SL TP được.</p>` : ""}
+        <div class="prop-row"><div class="prop-top"><b>Đã chốt hôm nay</b><span class="prop-room ${d.closed >= 0 ? "ok" : "bad"}">${sg(d.closed)}${d.target > 0 ? ` / ${d.target.toFixed(2)}$` : ""}</span></div>
+          ${d.target > 0 ? `<div class="prop-bar"><i class="ok" style="width:${pct.toFixed(1)}%"></i></div>` : ""}
+          <div class="muted small">Cả lệnh đang mở: ${sg(d.withOpen)} · ngày mới (giờ máy chủ MT5) sau ${hh}h${String(mm).padStart(2, "0")}</div></div>
+        <div class="fields three">
+          <label>Mục tiêu ngày ($, đã chốt)<input id="dlTarget" inputmode="decimal" value="${d.target || ""}" placeholder="VD 50"></label>
+          <label class="toggle"><span>Đủ mục tiêu thì tự khoá</span><span class="switch"><input type="checkbox" id="dlAuto" ${d.auto ? "checked" : ""}><span></span></span></label>
+          <label>&nbsp;<button class="btn btn-gold" id="dlSave" type="button">Lưu</button></label>
+        </div>
+        <div class="row-btns">${d.locked
+          ? '<button class="btn btn-ghost btn-small" id="dlUnlock" type="button">🔓 Mở khoá (cho trade tiếp hôm nay)</button>'
+          : '<button class="btn btn-small" id="dlLock" type="button">🔒 Khoá ngay tới hết ngày</button>'}</div>
+        <p class="muted small">Khoá chỉ chặn lệnh MỚI đặt từ web / app (máy chủ từ chối); lệnh đặt tay trong MT5 trên máy Windows không bị chặn.</p>`;
+      $("dlSave").onclick = (e) => this.dayLockSave(e.currentTarget, { target: num($("dlTarget").value) ?? 0, auto: $("dlAuto").checked }, "Đã lưu mục tiêu ngày");
+      const lock = $("dlLock"), unlock = $("dlUnlock");
+      if (lock) lock.onclick = (e) => { if (confirm("Khoá đặt lệnh mới tới hết ngày? (Lệnh đang mở vẫn đóng / dời SL TP được.)")) this.dayLockSave(e.currentTarget, { lock: true }, "Đã khoá tới ngày mới"); };
+      if (unlock) unlock.onclick = (e) => { if (confirm("Mở khoá để trade tiếp hôm nay? Bạn đã đặt khoá để giữ kỷ luật — chắc chắn chứ?")) this.dayLockSave(e.currentTarget, { lock: false }, "Đã mở khoá"); };
+      chip.hidden = !(d.locked || d.target > 0);
+      chip.className = "prop-chip " + (d.locked ? "bad" : pct >= 100 ? "ok" : "warn");
+      chip.textContent = d.locked ? `🔒 Đã khoá tới ${d.untilText}` : `🎯 Hôm nay ${sg(d.closed)} / ${d.target.toFixed(2)}$`;
+    },
+
+    async dayLockSave(button, body, done) {
+      const r = await act(button, () => this.call("/mt5/daylock", body), done);
+      if (r) { this.dayLock = r; this.renderDayLock(); }
+    },
+
     async propSave(button, body) {
       const r = button ? await act(button, () => this.call("/mt5/prop", body), "Đã lưu") : await this.call("/mt5/prop", body).catch((e) => { toast(plain(e.message), true); return null; });
       if (r) { this.prop = r; this.renderProp(); }
@@ -2552,7 +2595,7 @@
       const sym = this.symbol;
       const t = await this.call("/mt5/trading");
       this.account = t;
-      if (!this.propAt || Date.now() - this.propAt > 10000) { this.propAt = Date.now(); this.loadProp(); }
+      if (!this.propAt || Date.now() - this.propAt > 10000) { this.propAt = Date.now(); this.loadProp(); this.loadDayLock(); }
       this.positions = t.positions || [];
       this.orders = t.orders || [];
       this.watchTrades(t);

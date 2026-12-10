@@ -13,6 +13,8 @@ final class MT5Trader {
     private(set) var state: MT5TradingState?
     /// "Giới hạn quỹ" of the account (server 10.4+), every 10 s while it is watched.
     private(set) var prop: PropState?
+    /// "Mục tiêu ngày" of the account (server 10.5+), with the prop limits.
+    private(set) var dayLock: DayLockState?
     @ObservationIgnored private var propAt = Date.distantPast
     /// Last refusal or connection problem, shown to the user once.
     var lastError: String?
@@ -55,7 +57,13 @@ final class MT5Trader {
         if Date().timeIntervalSince(propAt) >= 10 {
             propAt = Date()
             prop = try? await client.mt5Prop()
+            dayLock = try? await client.mt5DayLock()
         }
+    }
+
+    func saveDayLock(_ body: [String: Any]) async {
+        guard let client = RemoteBotSettings.client() else { return }
+        do { dayLock = try await client.mt5DayLockSave(body) } catch { lastError = error.localizedDescription }
     }
 
     func savePropSettings(_ body: [String: Any]) async {

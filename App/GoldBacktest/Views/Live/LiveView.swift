@@ -359,6 +359,7 @@ struct LiveView: View {
         VStack(spacing: 4) {
             // A prop account on an MT5 chart: what is left before its daily and overall loss limits.
             if tradesMT5, let prop = mt5.prop, prop.enabled { PropChip(prop: prop) }
+            if tradesMT5, let day = mt5.dayLock, day.isLocked || (day.target ?? 0) > 0 { DayLockChip(state: day) }
             TradeBar(bid: liveQuote.bid, ask: liveQuote.ask, decimals: currentDecimals, lots: $defaultLots,
                      onSell: { marketOrder(.short) }, onBuy: { marketOrder(.long) },
                      onTicket: { side in openTicket(side: side, kind: .market) })

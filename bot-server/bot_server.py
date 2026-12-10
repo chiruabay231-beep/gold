@@ -34,7 +34,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "10.4"
+VERSION = "10.5"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -1049,6 +1049,61 @@ class Mt5Account:
                        resetIn=int(day0 + 86400 - srv_now), serverTime=srv_now)
             return out
 
+    # ----- "Mục tiêu ngày": a day's profit target; once reached (or locked by hand) no new order until the next day -----
+
+    def _daylock_state(self, mt5, a):
+        """The day's target and lock for the account logged in: the day from the MT5 server's midnight, its P/L
+        closed (counted for the target: profit + commission + swap) and with the open positions."""
+        if a is None:
+            return {"ok": True, "locked": False, "target": 0}
+        c = self.cfg.setdefault("daylock", {}).setdefault(str(a.login), {"target": 0.0, "auto": True, "until": 0, "why": ""})
+        srv_now = now() + Mt5.offset_seconds
+        day0 = int(srv_now // 86400) * 86400
+        today = self._deal_sums(mt5, day0)
+        start_bal = a.balance - today["pl"] - today["balanceOps"]
+        closed, with_open = today["pl"], a.equity - start_bal
+        next_day = day0 + 86400 - Mt5.offset_seconds  # real time of the next day's start
+        changed = False
+        if c.get("until") and now() >= float(c["until"]):
+            c.update(until=0, why="")
+            changed = True
+        target = float(c.get("target") or 0)
+        # Unlocked by hand today: not locked again by the target until the next day.
+        if target > 0 and c.get("auto", True) and not c.get("until") and closed >= target and c.get("unlockedDay") != day0:
+            c.update(until=next_day, why=f"đạt mục tiêu ngày: đã chốt {closed:+.2f}$")
+            changed = True
+            self.server.log(f"🎯 Đạt mục tiêu ngày {target:.2f}$ (đã chốt {closed:+.2f}$): khoá đặt lệnh mới tới ngày mới", notify=True)
+        if changed:
+            self.server.save_config()
+        until = float(c.get("until") or 0)
+        vn = time.strftime("%H:%M %d/%m", time.gmtime(until + 7 * 3600)) if until else ""
+        return {"ok": True, "login": a.login, "target": target, "auto": bool(c.get("auto", True)), "locked": bool(until),
+                "until": until or None, "untilText": vn, "why": c.get("why", ""), "closed": round(closed, 2),
+                "withOpen": round(with_open, 2), "progress": round(closed / target * 100, 1) if target > 0 else None,
+                "nextDay": next_day, "resetIn": int(next_day - now())}
+
+    def daylock(self, body=None):
+        with Mt5.lock:
+            mt5 = self._mt5()
+            a = mt5.account_info()
+            if a is None:
+                raise ValueError("MT5 chưa đăng nhập tài khoản")
+            if body:
+                c = self.cfg.setdefault("daylock", {}).setdefault(str(a.login), {"target": 0.0, "auto": True, "until": 0, "why": ""})
+                if body.get("target") not in (None, ""):
+                    c["target"] = max(0.0, float(body["target"]))
+                if "auto" in body:
+                    c["auto"] = bool(body["auto"])
+                if body.get("lock") is True:
+                    srv_now = now() + Mt5.offset_seconds
+                    c.update(until=int(srv_now // 86400) * 86400 + 86400 - Mt5.offset_seconds, why="khoá bằng tay")
+                    self.server.log("🔒 Khoá đặt lệnh mới tới ngày mới (bằng tay)")
+                elif body.get("lock") is False:
+                    c.update(until=0, why="", unlockedDay=int((now() + Mt5.offset_seconds) // 86400) * 86400)
+                    self.server.log("🔓 Mở khoá đặt lệnh (bằng tay)")
+                self.server.save_config()
+            return self._daylock_state(mt5, a)
+
     def prop_settings(self, body):
         with Mt5.lock:
             a = self._mt5().account_info()
@@ -1255,6 +1310,11 @@ class Mt5Account:
         with Mt5.lock:
             mt5 = self._mt5()
             self._check_trading(mt5)
+            # "Mục tiêu ngày": no new order while the day is locked (target reached, or locked by hand).
+            lock = self._daylock_state(mt5, mt5.account_info())
+            if lock.get("locked"):
+                raise ValueError(f"🔒 Đã khoá giao dịch tới {lock.get('untilText')} ({lock.get('why')}). "
+                                 "Lệnh đang mở vẫn đóng / sửa SL TP được; mở khoá ở mục Mục tiêu ngày nếu thật sự cần.")
             symbol = Mt5.need_symbol(mt5, symbol)
             info = mt5.symbol_info(symbol)
             tick = mt5.symbol_info_tick(symbol)
@@ -6528,6 +6588,8 @@ def make_handler(server):
                     return self._stream_ticks((params.get("symbol") or [""])[0])
                 if path == "/mt5/prop":
                     return self._send(200, server.mt5_account.prop())
+                if path == "/mt5/daylock":
+                    return self._send(200, server.mt5_account.daylock())
                 if path == "/mt5/trading":
                     symbol = (params.get("symbol") or [None])[0]
                     return self._send(200, server.mt5_account.trading(symbol))
@@ -6639,6 +6701,8 @@ def make_handler(server):
                     return self._send(200, server.mt5_account.forget(body))
                 if path == "/mt5/prop":
                     return self._send(200, server.mt5_account.prop_settings(body))
+                if path == "/mt5/daylock":
+                    return self._send(200, server.mt5_account.daylock(body))
                 if path == "/mt5/settings":
                     return self._send(200, server.mt5_account.settings(body))
                 if path == "/mt5/order":

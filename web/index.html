@@ -181,6 +181,7 @@
               <div class="tv-legend" id="tvLegend"></div>
               <div class="quick-trade" id="ticket" hidden>
                 <div class="prop-chip" id="propChip" hidden></div>
+                <div class="prop-chip" id="dayChip" hidden></div>
                 <div class="qt-row">
                 <button class="qt sell" id="sellBtn" type="button"><b id="bidText">—</b><span>BÁN</span></button>
                 <div class="qt-mid">
@@ -261,6 +262,8 @@
         </div>
         <!-- A prop firm account (The5ers…): its daily / overall loss limits and P/L with commission. -->
         <div class="panel prop-panel" id="propPanel" hidden></div>
+        <!-- "Mục tiêu ngày": the day's profit target, and a lock on new orders until the next day. -->
+        <div class="panel day-panel" id="dayPanel" hidden></div>
         <div class="panel">
           <div class="panel-head"><h3 id="openTitle">Lệnh đang mở</h3><button class="btn btn-ghost btn-small" id="closeAllBtn" hidden>Đóng tất cả ✕</button></div>
           <div id="openList" class="list"></div>

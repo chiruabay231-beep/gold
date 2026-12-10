@@ -218,3 +218,118 @@ struct PropChip: View {
             .frame(maxWidth: .infinity)
     }
 }
+
+/// "Mục tiêu ngày" (/mt5/daylock, server 10.5+): the day's profit target (closed P/L, commission and swap counted)
+/// and the lock on new orders until the next day — by itself once the target is reached, or by hand.
+struct DayLockState: Decodable, Equatable {
+    var target: Double?
+    var auto: Bool?
+    var locked: Bool?
+    var untilText: String?
+    var why: String?
+    var closed: Double?
+    var withOpen: Double?
+    var resetIn: Double?
+
+    var isLocked: Bool { locked == true }
+    var progress: Double {
+        guard let target, target > 0 else { return 0 }
+        return min(100, max(0, (closed ?? 0) / target * 100))
+    }
+}
+
+extension RemoteBotClient {
+    func mt5DayLock() async throws -> DayLockState {
+        try JSONDecoder().decode(DayLockState.self, from: await send("/mt5/daylock", timeout: 15))
+    }
+
+    func mt5DayLockSave(_ object: [String: Any]) async throws -> DayLockState {
+        let body = try JSONSerialization.data(withJSONObject: object)
+        return try JSONDecoder().decode(DayLockState.self, from: await send("/mt5/daylock", method: "POST", body: body, timeout: 15))
+    }
+}
+
+/// The day's target card: the closed P/L against it, the target and "lock by itself", and the lock / unlock button.
+struct DayLockCard: View {
+    let state: DayLockState
+    var onSave: ([String: Any]) -> Void
+    @State private var target = ""
+    @State private var confirmLock = false
+    @State private var confirmUnlock = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("🎯 Mục tiêu ngày").font(.headline)
+                Spacer()
+                if state.isLocked {
+                    Text("🔒 ĐÃ KHOÁ").font(.caption.bold()).foregroundColor(.white)
+                        .padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(Color.red))
+                }
+            }
+            if state.isLocked {
+                Text("Không đặt được lệnh mới tới \(state.untilText ?? "") (giờ VN) — \(state.why ?? ""). Lệnh đang mở vẫn đóng / dời SL TP được.")
+                    .font(.footnote).foregroundColor(.red)
+            }
+            HStack {
+                Text("Đã chốt hôm nay").foregroundColor(.secondary)
+                Spacer()
+                Text(PropState.signed(state.closed) + ((state.target ?? 0) > 0 ? String(format: " / %.2f$", state.target ?? 0) : ""))
+                    .bold().foregroundColor((state.closed ?? 0) >= 0 ? .green : .red)
+            }
+            .font(.subheadline)
+            if (state.target ?? 0) > 0 {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.secondary.opacity(0.18))
+                        Capsule().fill(Color.green).frame(width: geo.size.width * state.progress / 100)
+                    }
+                }
+                .frame(height: 8)
+            }
+            Text("Cả lệnh đang mở: \(PropState.signed(state.withOpen))").font(.caption).foregroundColor(.secondary)
+            HStack {
+                TextField("Mục tiêu ngày ($, đã chốt)", text: $target).keyboardType(.decimalPad)
+                    .textFieldStyle(.roundedBorder)
+                Button("Lưu") {
+                    onSave(["target": Double(target.replacingOccurrences(of: ",", with: ".")) ?? 0])
+                }
+                .buttonStyle(.bordered)
+            }
+            Toggle("Đủ mục tiêu thì tự khoá", isOn: Binding(get: { state.auto ?? true }, set: { onSave(["auto": $0]) }))
+                .font(.subheadline)
+            if state.isLocked {
+                Button("🔓 Mở khoá (trade tiếp hôm nay)") { confirmUnlock = true }
+                    .buttonStyle(.bordered)
+            } else {
+                Button("🔒 Khoá ngay tới hết ngày") { confirmLock = true }
+                    .buttonStyle(.borderedProminent).tint(.red)
+            }
+            Text("Khoá chỉ chặn lệnh MỚI đặt từ app / web; lệnh đặt tay trong MT5 trên máy Windows không bị chặn.")
+                .font(.caption2).foregroundColor(.secondary)
+        }
+        .padding(.vertical, 4)
+        .onAppear { target = (state.target ?? 0) > 0 ? String(format: "%g", state.target ?? 0) : "" }
+        .confirmationDialog("Khoá đặt lệnh mới tới hết ngày?", isPresented: $confirmLock, titleVisibility: .visible) {
+            Button("Khoá", role: .destructive) { onSave(["lock": true]) }
+        } message: { Text("Lệnh đang mở vẫn đóng / dời SL TP được.") }
+        .confirmationDialog("Mở khoá để trade tiếp hôm nay?", isPresented: $confirmUnlock, titleVisibility: .visible) {
+            Button("Mở khoá", role: .destructive) { onSave(["lock": false]) }
+        } message: { Text("Bạn đã khoá để giữ kỷ luật — chắc chắn chứ?") }
+    }
+}
+
+/// Over the order buttons: locked until when, or the day's P/L against the target.
+struct DayLockChip: View {
+    let state: DayLockState
+
+    var body: some View {
+        Text(state.isLocked ? "🔒 Đã khoá tới \(state.untilText ?? "")"
+             : "🎯 Hôm nay \(PropState.signed(state.closed)) / \(String(format: "%.2f$", state.target ?? 0))")
+            .font(.caption.weight(.semibold))
+            .foregroundColor(state.isLocked ? .red : (state.progress >= 100 ? .green : .orange))
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(Capsule().fill(Color(.secondarySystemBackground)))
+            .frame(maxWidth: .infinity)
+    }
+}
