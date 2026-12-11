@@ -1682,3 +1682,10 @@ body.chart-full .ai-btn.ai-fab { right: 58px; bottom: 44px; }
   .ai-btn.ai-fab svg { width: 15px; height: 15px; }
   body.chart-full .ai-btn.ai-fab { right: 10px; bottom: 56px; }
 }
+
+/* BUY / SELL at the right end of the symbols row: right under the account info at the top */
+.chart-top .chart-title { align-items: center; }
+.chart-title #ticket.quick-trade { margin-left: auto; flex: none; }
+@media (max-width: 600px) {
+  .chart-title #ticket.quick-trade { order: 7; flex: 1 1 100%; margin-left: 0; }
+}
