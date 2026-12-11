@@ -1,0 +1,234 @@
+//@version=5
+// Aurum ICT Killzones + Pivots — the rules of the Aurum Pro website / app (web/assets/ict.js) in Pine Script v5:
+// killzone boxes (New York time), each session's high / low carried right until a candle breaks it, PDH / PDL and
+// PWH / PWL, the day's open (DO, 00:00 New York) and the 09:30 open, a vertical line at each trading day's open
+// (18:00 New York = gold's open after the daily break: 6:00 Vietnam in winter, 5:00 in summer) with its date and
+// Vietnam time, and a dotted line at New York midnight. Hidden above `tfLimit` minutes.
+indicator("Aurum ICT Killzones + Pivots", "Aurum ICT", overlay = true, max_lines_count = 500, max_boxes_count = 500, max_labels_count = 500)
+
+TZ = "America/New_York"
+VN = "Asia/Ho_Chi_Minh"
+
+// ---------------- Inputs ----------------
+G1 = "Killzones (giờ New York)"
+s1On = input.bool(true, "Asia", inline = "s1", group = G1)
+s1 = input.session("2000-0000", "", inline = "s1", group = G1)
+s1C = input.color(#2962ff, "", inline = "s1", group = G1)
+s2On = input.bool(true, "London", inline = "s2", group = G1)
+s2 = input.session("0200-0500", "", inline = "s2", group = G1)
+s2C = input.color(#f23645, "", inline = "s2", group = G1)
+s3On = input.bool(true, "NY AM", inline = "s3", group = G1)
+s3 = input.session("0930-1100", "", inline = "s3", group = G1)
+s3C = input.color(#089981, "", inline = "s3", group = G1)
+s4On = input.bool(true, "NY Lunch", inline = "s4", group = G1)
+s4 = input.session("1200-1300", "", inline = "s4", group = G1)
+s4C = input.color(#fabf00, "", inline = "s4", group = G1)
+s5On = input.bool(true, "NY PM", inline = "s5", group = G1)
+s5 = input.session("1330-1600", "", inline = "s5", group = G1)
+s5C = input.color(#9c27b0, "", inline = "s5", group = G1)
+showBoxes = input.bool(true, "Hộp killzone", group = G1)
+boxLabels = input.bool(true, "Tên phiên trên hộp", group = G1)
+boxTransp = input.int(88, "Độ trong suốt hộp", minval = 0, maxval = 100, group = G1)
+
+G2 = "Pivots (đỉnh / đáy phiên)"
+showPiv = input.bool(true, "Đỉnh / đáy phiên", group = G2)
+untilMit = input.bool(true, "Dừng tại nến phá qua", group = G2)
+keepMit = input.bool(true, "Giữ pivot đã bị phá (nét chấm)", group = G2)
+maxDays = input.int(3, "Số ngày giữ lại", minval = 1, maxval = 20, group = G2)
+tfLimit = input.int(30, "Ẩn trên khung (phút)", minval = 1, group = G2)
+
+G3 = "Ngày / Tuần"
+showPD = input.bool(true, "PDH / PDL (ngày trước)", group = G3)
+pdC = input.color(#787b86, "Màu PDH / PDL", group = G3)
+showPW = input.bool(true, "PWH / PWL (tuần trước)", group = G3)
+pwC = input.color(#f23645, "Màu PWH / PWL", group = G3)
+showDO = input.bool(true, "DO — giá mở 00:00 New York", group = G3)
+show930 = input.bool(true, "Giá mở 09:30 New York", group = G3)
+openC = input.color(#787b86, "Màu giá mở", group = G3)
+
+G4 = "Ngày mới"
+showNew = input.bool(true, "Đường dọc ngày mới (ghi ngày, giờ VN)", group = G4)
+newHour = input.int(18, "Bắt đầu lúc (giờ New York)", options = [18, 17, 0], group = G4)
+newC = input.color(#f5a524, "Màu", group = G4)
+showMidnight = input.bool(true, "Đường chấm 00:00 New York", group = G4)
+midC = input.color(#787b86, "Màu", group = G4)
+
+show = timeframe.isintraday and timeframe.in_seconds() <= tfLimit * 60
+H = 3600000
+
+// ---------------- Killzones and their pivots ----------------
+// One call per session: its box grows while the session runs; when it ends its high / low become lines carried
+// right until a candle crosses them (then dotted, or removed), the newest `maxDays` sessions kept.
+killzone(bool on, string sess, color col, string nm, string hiTxt, string loTxt) =>
+    var box b = na
+    var float hi = na
+    var float lo = na
+    var int hiI = na
+    var int loI = na
+    var boxes = array.new_box()
+    var lns = array.new_line()
+    var lbs = array.new_label()
+    var ups = array.new_bool()
+    var act = array.new_bool()
+    inS = on and not na(time(timeframe.period, sess, TZ))
+    started = inS and not inS[1]
+    ended = not inS and inS[1]
+    if started
+        hi := high
+        lo := low
+        hiI := bar_index
+        loI := bar_index
+        if showBoxes
+            b := box.new(bar_index, high, bar_index, low, border_color = color.new(col, 40), bgcolor = color.new(col, boxTransp), text = boxLabels ? nm : "", text_color = col, text_size = size.tiny, text_valign = text.align_top, text_halign = text.align_left)
+            array.push(boxes, b)
+            if array.size(boxes) > maxDays
+                box.delete(array.shift(boxes))
+    else if inS
+        if high > hi
+            hi := high
+            hiI := bar_index
+        if low < lo
+            lo := low
+            loI := bar_index
+        if showBoxes and not na(b)
+            box.set_right(b, bar_index)
+            box.set_top(b, hi)
+            box.set_bottom(b, lo)
+    if ended and showPiv and not na(hi)
+        array.push(lns, line.new(hiI, hi, bar_index, hi, color = col, width = 1))
+        array.push(lbs, label.new(bar_index, hi, hiTxt, style = label.style_none, textcolor = col, size = size.tiny, textalign = text.align_left))
+        array.push(ups, true)
+        array.push(act, true)
+        array.push(lns, line.new(loI, lo, bar_index, lo, color = col, width = 1))
+        array.push(lbs, label.new(bar_index, lo, loTxt, style = label.style_none, textcolor = col, size = size.tiny, textalign = text.align_left))
+        array.push(ups, false)
+        array.push(act, true)
+        while array.size(lns) > maxDays * 2
+            line.delete(array.shift(lns))
+            label.delete(array.shift(lbs))
+            array.shift(ups)
+            array.shift(act)
+    n = array.size(lns)
+    if n > 0
+        for i = 0 to n - 1
+            if array.get(act, i)
+                ln = array.get(lns, i)
+                lvl = line.get_y1(ln)
+                broken = untilMit and bar_index > line.get_x2(ln) and (array.get(ups, i) ? high > lvl : low < lvl)
+                line.set_x2(ln, bar_index)
+                label.set_x(array.get(lbs, i), bar_index)
+                if broken
+                    array.set(act, i, false)
+                    if keepMit
+                        line.set_style(ln, line.style_dotted)
+                    else
+                        line.delete(ln)
+                        label.delete(array.get(lbs, i))
+    true
+
+// Called on every bar (their history is kept); nothing is drawn above the timeframe limit.
+killzone(show and s1On, s1, s1C, "Asia", "AS.H", "AS.L")
+killzone(show and s2On, s2, s2C, "London", "LO.H", "LO.L")
+killzone(show and s3On, s3, s3C, "NY AM", "NYAM.H", "NYAM.L")
+killzone(show and s4On, s4, s4C, "NY Lunch", "NYL.H", "NYL.L")
+killzone(show and s5On, s5, s5C, "NY PM", "NYPM.H", "NYPM.L")
+
+// ---------------- Previous day / week high & low, day open, 09:30 open ----------------
+// A level drawn from the period's first bar to the bar now, until the next period starts.
+var line pdhL = na
+var line pdlL = na
+var label pdhT = na
+var label pdlT = na
+var line pwhL = na
+var line pwlL = na
+var label pwhT = na
+var label pwlT = na
+var line doL = na
+var label doT = na
+var line o930L = na
+var label o930T = na
+var float dHi = na
+var float dLo = na
+var float wHi = na
+var float wLo = na
+
+nyDay = dayofmonth(time, TZ)
+nyWeek = weekofyear(time, TZ)
+newNyDay = ta.change(nyDay) != 0
+newNyWeek = ta.change(nyWeek) != 0
+
+level(float price, string txt, color col, string st) =>
+    l = line.new(bar_index, price, bar_index, price, color = col, style = st)
+    t = label.new(bar_index, price, txt, style = label.style_none, textcolor = col, size = size.tiny, textalign = text.align_left)
+    [l, t]
+
+if newNyDay
+    if show and showPD and not na(dHi)
+        [l1, t1] = level(dHi, "PDH", pdC, line.style_solid)
+        [l2, t2] = level(dLo, "PDL", pdC, line.style_solid)
+        pdhL := l1
+        pdhT := t1
+        pdlL := l2
+        pdlT := t2
+    if show and showDO
+        [l3, t3] = level(open, "DO", openC, line.style_dashed)
+        doL := l3
+        doT := t3
+    dHi := high
+    dLo := low
+else
+    dHi := math.max(nz(dHi, high), high)
+    dLo := math.min(nz(dLo, low), low)
+
+if newNyWeek
+    if show and showPW and not na(wHi)
+        [l4, t4] = level(wHi, "PWH", pwC, line.style_solid)
+        [l5, t5] = level(wLo, "PWL", pwC, line.style_solid)
+        pwhL := l4
+        pwhT := t4
+        pwlL := l5
+        pwlT := t5
+    wHi := high
+    wLo := low
+else
+    wHi := math.max(nz(wHi, high), high)
+    wLo := math.min(nz(wLo, low), low)
+
+at930 = not na(time(timeframe.period, "0930-0931", TZ))
+start930 = at930 and not at930[1]
+if show and show930 and start930
+    [l6, t6] = level(open, "09:30", openC, line.style_dashed)
+    o930L := l6
+    o930T := t6
+
+// The running ones follow the newest bar.
+stretch(line l, label t) =>
+    if not na(l)
+        line.set_x2(l, bar_index)
+        label.set_x(t, bar_index)
+
+stretch(pdhL, pdhT)
+stretch(pdlL, pdlT)
+stretch(pwhL, pwhT)
+stretch(pwlL, pwlT)
+stretch(doL, doT)
+stretch(o930L, o930T)
+
+// ---------------- Trading day opens (18:00 New York) and New York midnight ----------------
+// The trading day: the New York date of (time − newHour h), which turns over at newHour there (summer time followed).
+tradeDay = dayofmonth(time - newHour * H, TZ)
+newTradeDay = ta.change(tradeDay) != 0
+var vlines = array.new_line()
+var vlabels = array.new_label()
+if show and showNew and newTradeDay
+    array.push(vlines, line.new(bar_index, low, bar_index, high, extend = extend.both, color = color.new(newC, 30), style = line.style_dashed))
+    array.push(vlabels, label.new(bar_index, high, str.format_time(time, "dd/MM HH:mm", VN), yloc = yloc.abovebar, style = label.style_none, textcolor = newC, size = size.tiny))
+    if array.size(vlines) > maxDays * 3
+        line.delete(array.shift(vlines))
+        label.delete(array.shift(vlabels))
+
+var mlines = array.new_line()
+if show and showMidnight and newNyDay
+    array.push(mlines, line.new(bar_index, low, bar_index, high, extend = extend.both, color = color.new(midC, 40), style = line.style_dotted))
+    if array.size(mlines) > maxDays * 3
+        line.delete(array.shift(mlines))
