@@ -19,6 +19,7 @@ import hmac
 import json
 import math
 import os
+import queue
 import random
 import re
 import secrets
@@ -34,7 +35,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "10.5"
+VERSION = "10.6"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -5798,6 +5799,260 @@ class SpreadMonitor:
                 "byHour": by_hour}
 
 
+# ======================================================================
+# Claude: the chart's AI assistant ("Hỏi Claude" on the website), like Vela's AI panel.
+# ======================================================================
+
+# id → (name, $ per million input tokens, $ per million output tokens)
+AI_MODELS = {
+    "claude-opus-5-5": ("Claude Opus 5.5", 4.0, 20.0),
+    "claude-sonnet-5-5": ("Claude Sonnet 5.5", 2.0, 10.0),
+    "claude-haiku-5-5": ("Claude Haiku 5.5", 0.10, 0.50),
+}
+AI_DEFAULT_MODEL = "claude-opus-5-5"
+AI_EFFORTS = ("low", "medium", "high")
+
+AI_SYSTEM = """You are Claude, the trading assistant inside Aurum Pro, a charting and MT5 trading app for gold (XAUUSD) \
+and indices. Your user is a Vietnamese trader who reads the market with ICT concepts: killzones, liquidity sweeps, \
+fair value gaps (FVG / IFVG), market structure shifts, daily / weekly highs and lows, the NY midnight and day opens.
+
+Each question comes with a <chart_context> block that the app builds from the live chart: symbol, timeframe, the \
+current bid / ask, recent candles (times in Vietnam time, UTC+7), higher-timeframe candles, the ICT levels and gaps \
+the app has drawn, the trader's open positions and pending orders, and the account and prop-firm limits; sometimes a \
+screenshot of the chart as well. Base your reading on that data. When something you would need is not in it, say so \
+instead of guessing prices.
+
+Answer in Vietnamese, concise and concrete, in short markdown (small headings, bullets, bold for key prices). For a \
+trade idea give the bias, the zone, entry, stop loss, targets and what would invalidate it, and size the risk against \
+the account's daily and overall loss limits when they are given. You are an analysis aid: be candid about \
+uncertainty, never present a setup as certain, and never encourage breaking a prop firm's rules or risking beyond the \
+stated limits. You cannot place orders; the trader does that.
+
+When your answer names specific price levels worth drawing, end it with one fenced block tagged aurum that holds \
+JSON, for example:
+```aurum
+{"levels":[{"price":2651.2,"label":"Entry BUY","kind":"entry"},{"price":2644.0,"label":"SL","kind":"sl"},{"price":2668.0,"label":"TP1","kind":"tp"}]}
+```
+kind is one of entry, sl, tp, level. The app hides this block and offers to draw the levels on the chart. Give at \
+most 8 levels, and leave the block out when there are none.
+
+If asked for an indicator for TradingView or Vela, write Pine Script v5 unless another version is asked for."""
+
+
+class AiChat:
+    """Answers the website's chat with Claude (Anthropic's API), seeing what the chart shows: the website sends the
+    candles, the ICT levels, the open trades and a picture of the chart with each question. The API key lives in
+    config.json → ai.key on this machine only (set from the website's ⚙, never sent back), or comes from
+    ANTHROPIC_API_KEY / `ant auth login` when none is saved. The `anthropic` library is installed by pip the first
+    time it is needed."""
+
+    def __init__(self, server):
+        self.server = server
+        self.lock = threading.Lock()
+        self.installing = False
+        self.install_error = ""
+        self.client = None
+        self.client_key = None
+
+    def _cfg(self):
+        return self.server.config.setdefault("ai", {})
+
+    def _sdk(self):
+        try:
+            import anthropic
+            return anthropic
+        except ImportError:
+            return None
+
+    def install(self):
+        """pip install anthropic, in the background (a minute or two the first time)."""
+        with self.lock:
+            if self.installing:
+                return
+            self.installing, self.install_error = True, ""
+
+        def run():
+            try:
+                proc = subprocess.run([sys.executable, "-m", "pip", "install", "--upgrade", "--quiet", "anthropic"],
+                                      capture_output=True, timeout=900, creationflags=NO_WINDOW)
+                if proc.returncode != 0:
+                    lines = proc.stderr.decode("utf-8", "replace").strip().splitlines() or ["pip báo lỗi"]
+                    self.install_error = lines[-1][:300]
+                import importlib
+                importlib.invalidate_caches()
+            except Exception as e:
+                self.install_error = str(e)[:300]
+            finally:
+                self.installing = False
+        threading.Thread(target=run, daemon=True).start()
+
+    def _model(self, wanted=None):
+        c = self._cfg()
+        for m in (wanted, c.get("model")):
+            if m in AI_MODELS:
+                return m
+        return AI_DEFAULT_MODEL
+
+    def status(self):
+        c = self._cfg()
+        sdk = self._sdk()
+        key = c.get("key") or ""
+        spent = c.get("spent") or {}
+        month = time.strftime("%Y-%m")
+        return {"ok": True, "installed": sdk is not None, "sdkVersion": getattr(sdk, "__version__", None) if sdk else None,
+                "installing": self.installing, "installError": self.install_error,
+                "hasKey": bool(key), "keyEnd": key[-4:] if key else "", "envKey": bool(os.environ.get("ANTHROPIC_API_KEY")),
+                "model": self._model(), "effort": c.get("effort") if c.get("effort") in AI_EFFORTS else "medium",
+                "models": [{"id": k, "name": v[0], "in": v[1], "out": v[2]} for k, v in AI_MODELS.items()],
+                "spentMonth": round(float(spent.get("usd") or 0), 4) if spent.get("month") == month else 0.0}
+
+    def settings(self, body):
+        if INSTANCE:
+            raise ValueError("Claude chỉ chạy ở máy chủ chính")
+        c = self._cfg()
+        if "key" in body:
+            key = str(body.get("key") or "").strip()
+            if key and (not key.startswith("sk-ant-") or len(key) < 30 or any(ch.isspace() for ch in key)):
+                raise ValueError("Khoá API Claude phải bắt đầu bằng sk-ant-…")
+            if key:
+                c["key"] = key
+            else:
+                c.pop("key", None)
+            self.client = None
+        if body.get("model") in AI_MODELS:
+            c["model"] = body["model"]
+        if body.get("effort") in AI_EFFORTS:
+            c["effort"] = body["effort"]
+        self.server.save_config()
+        if body.get("install") or (self._sdk() is None and (c.get("key") or os.environ.get("ANTHROPIC_API_KEY"))):
+            self.install()
+        return self.status()
+
+    def _client(self):
+        anthropic = self._sdk()
+        if anthropic is None:
+            self.install()
+            if self.install_error:
+                raise ValueError("Chưa cài được thư viện Claude (pip install anthropic): " + self.install_error)
+            raise ValueError("Máy chủ đang cài thư viện Claude lần đầu (1–2 phút), hỏi lại sau ít phút")
+        key = self._cfg().get("key") or None
+        if self.client is None or self.client_key != key:
+            try:
+                # No key saved: the SDK's own lookup (ANTHROPIC_API_KEY, `ant auth login`).
+                self.client = anthropic.Anthropic(api_key=key, max_retries=2) if key else anthropic.Anthropic(max_retries=2)
+            except Exception:
+                raise ValueError("Chưa có khoá API Claude: bấm ⚙ trong bảng Claude để nhập")
+            self.client_key = key
+        return anthropic, self.client
+
+    @staticmethod
+    def _messages(body):
+        """The website's turns → Claude's messages: a user turn may carry the chart's data (`context`) and a
+        picture of it (`image`, a data: URL); an answer is plain text."""
+        turns = body.get("messages")
+        if not isinstance(turns, list) or not turns:
+            raise ValueError("Chưa có câu hỏi")
+        out = []
+        for t in turns[-40:]:
+            if not isinstance(t, dict) or t.get("role") not in ("user", "assistant"):
+                continue
+            text = str(t.get("text") or "")[:20000]
+            if t["role"] == "assistant":
+                if text.strip():
+                    out.append({"role": "assistant", "content": [{"type": "text", "text": text}]})
+                continue
+            blocks = []
+            image = t.get("image")
+            if isinstance(image, str) and image.startswith("data:image/"):
+                head, _, data = image.partition(",")
+                media = head[5:].split(";")[0]
+                if media in ("image/png", "image/jpeg", "image/webp") and data:
+                    blocks.append({"type": "image", "source": {"type": "base64", "media_type": media, "data": data}})
+            context = str(t.get("context") or "")[:120000]
+            if context:
+                blocks.append({"type": "text", "text": "<chart_context>\n" + context + "\n</chart_context>"})
+            blocks.append({"type": "text", "text": text.strip() or "Đọc chart này giúp tôi."})
+            out.append({"role": "user", "content": blocks})
+        merged = []
+        for m in out:  # a failed answer leaves two questions in a row: one turn for Claude
+            if merged and merged[-1]["role"] == m["role"]:
+                merged[-1]["content"] = merged[-1]["content"] + m["content"]
+            else:
+                merged.append(m)
+        while merged and merged[0]["role"] != "user":
+            merged.pop(0)
+        if not merged or merged[-1]["role"] != "user":
+            raise ValueError("Chưa có câu hỏi")
+        return merged
+
+    def _cost(self, model, usage):
+        _, price_in, price_out = AI_MODELS.get(model, AI_MODELS[AI_DEFAULT_MODEL])
+        fresh = usage.input_tokens or 0
+        written = getattr(usage, "cache_creation_input_tokens", 0) or 0
+        read = getattr(usage, "cache_read_input_tokens", 0) or 0
+        out = usage.output_tokens or 0
+        usd = (fresh * price_in + written * price_in * 1.25 + read * price_in * 0.05 + out * price_out) / 1e6
+        return usd, fresh + written + read, out
+
+    def chat(self, body, emit, gone):
+        """Streams one answer: emit({"t": "text" | "think", "v": …}) as it comes, then {"t": "done", …}.
+        Stops early when gone() (the page was closed)."""
+        if INSTANCE:
+            raise ValueError("Claude chỉ chạy ở máy chủ chính")
+        anthropic, client = self._client()
+        c = self._cfg()
+        model = self._model(body.get("model"))
+        effort = body.get("effort") if body.get("effort") in AI_EFFORTS else (c.get("effort") if c.get("effort") in AI_EFFORTS else "medium")
+        params = dict(model=model, max_tokens=64000, system=AI_SYSTEM, messages=self._messages(body),
+                      thinking={"type": "adaptive", "display": "summarized"}, output_config={"effort": effort},
+                      cache_control={"type": "ephemeral"})
+        if model != "claude-haiku-5-5":
+            # A question a safety check declines is answered by the fallback model instead of nothing.
+            params.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+        try:
+            with client.beta.messages.stream(**params) as stream:
+                for event in stream:
+                    if gone():
+                        return
+                    if event.type == "content_block_delta":
+                        d = event.delta
+                        if d.type == "text_delta":
+                            emit({"t": "text", "v": d.text})
+                        elif d.type == "thinking_delta" and d.thinking:
+                            emit({"t": "think", "v": d.thinking})
+                final = stream.get_final_message()
+        except anthropic.AuthenticationError:
+            raise ValueError("Khoá API Claude sai hoặc đã bị thu hồi: bấm ⚙ để nhập lại")
+        except anthropic.PermissionDeniedError:
+            raise ValueError("Khoá API này không được dùng Claude (quyền của workspace)")
+        except anthropic.RateLimitError:
+            raise ValueError("Claude đang giới hạn số lần hỏi: thử lại sau ít phút")
+        except anthropic.BadRequestError as e:
+            raise ValueError("Claude không nhận yêu cầu: " + str(getattr(e, "message", e))[:300])
+        except anthropic.APIStatusError as e:
+            raise ValueError(f"Claude báo lỗi {e.status_code}: thử lại sau")
+        except anthropic.APIConnectionError:
+            raise ValueError("Máy chủ không nối được tới Claude (mạng của máy Windows)")
+        except TypeError as e:
+            if "authentication" in str(e):  # no key saved, none in the environment, no `ant auth login`
+                raise ValueError("Chưa có khoá API Claude: bấm ⚙ trong bảng Claude để nhập")
+            raise
+        if final.stop_reason == "refusal":
+            emit({"t": "text", "v": "\n\n_(Claude không trả lời câu này.)_"})
+        elif final.stop_reason == "max_tokens":
+            emit({"t": "text", "v": "\n\n_(Câu trả lời quá dài nên bị cắt.)_"})
+        served = final.model if final.model in AI_MODELS else model
+        usd, tokens_in, tokens_out = self._cost(served, final.usage)
+        month = time.strftime("%Y-%m")
+        with self.lock:
+            spent = c.get("spent") if (c.get("spent") or {}).get("month") == month else {"month": month, "usd": 0.0}
+            spent["usd"] = round(float(spent.get("usd") or 0) + usd, 6)
+            c["spent"] = spent
+        self.server.save_config()
+        emit({"t": "done", "model": AI_MODELS.get(served, (served,))[0], "usd": round(usd, 4), "in": tokens_in,
+              "out": tokens_out, "stop": final.stop_reason, "spentMonth": round(spent["usd"], 4)})
+
+
 class BotServer:
     def __init__(self):
         self.lock = threading.RLock()
@@ -5841,6 +6096,7 @@ class BotServer:
         self.real_account = WebAccount(self, "real", 2, "realAccount", "MT5 thứ 3 (tài khoản thật)", real=True)
         self.spreads = SpreadMonitor(self)
         self.telegram = Telegram(self)
+        self.ai = AiChat(self)
         self.tunnel = Tunnel(self) if self.config.get("tunnel") else None
         threading.Thread(target=self._relay_loop, daemon=True).start()
 
@@ -6459,9 +6715,55 @@ def make_handler(server):
             finally:
                 hub.unwatch(symbol)
 
-        def _body(self):
+        def _stream_ai(self, body):
+            """Server-sent events with Claude's answer as it is written ({"t": "text" | "think" | "done" | "error"}),
+            a comment every 10 s while it thinks so the tunnel keeps the stream open."""
+            items = queue.Queue()
+            gone = threading.Event()
+
+            def work():
+                try:
+                    server.ai.chat(body, items.put, gone.is_set)
+                except ValueError as e:
+                    items.put({"t": "error", "v": str(e)})
+                except Exception as e:
+                    items.put({"t": "error", "v": f"Lỗi khi hỏi Claude: {e}"})
+                finally:
+                    items.put(None)
+
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("Transfer-Encoding", "chunked")
+            self._cors()
+            self.end_headers()
+            self.close_connection = True
+
+            def chunk(text):
+                data = text.encode()
+                self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
+                self.wfile.flush()
+
+            threading.Thread(target=work, daemon=True).start()
+            try:
+                chunk(": open\n\n")
+                while True:
+                    try:
+                        item = items.get(timeout=10)
+                    except queue.Empty:
+                        chunk(": ping\n\n")
+                        continue
+                    if item is None:
+                        break
+                    chunk("data: " + json.dumps(item, ensure_ascii=False) + "\n\n")
+                self.wfile.write(b"0\r\n\r\n")
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                gone.set()
+
+        def _body(self, limit=5_000_000):
             length = int(self.headers.get("Content-Length") or 0)
-            if length > 5_000_000:
+            if length > limit:
                 raise ValueError("Yêu cầu quá lớn")
             raw = self.rfile.read(length) if length else b"{}"
             return json.loads(raw.decode() or "{}")
@@ -6495,7 +6797,7 @@ def make_handler(server):
             BaseHTTPRequestHandler.handle_one_request(self)
             started = getattr(self, "_started", None)
             path = (getattr(self, "path", "") or "").partition("?")[0]
-            if started and path and "/ticks" not in path:
+            if started and path and "/ticks" not in path and not path.startswith("/ai/chat"):
                 took = time.time() - started
                 if took > 8:
                     server.net("slow", f"{path} trả lời mất {took:.1f} giây")
@@ -6556,6 +6858,8 @@ def make_handler(server):
                     return self._send(200, server.web_account.status())
                 if path == "/realacct":
                     return self._send(200, server.real_account.status())
+                if path == "/ai/status":
+                    return self._send(200, server.ai.status())
                 if path == "/netlog":
                     return self._send(200, server.netlog(float((params.get("hours") or ["48"])[0])))
                 if path == "/bots":
@@ -6634,7 +6938,7 @@ def make_handler(server):
                     return self._send(400, {"ok": False, "error": str(e)})
                 return self._proxy(body)
             try:
-                body = self._body()
+                body = self._body(20_000_000 if path == "/ai/chat" else 5_000_000)
                 if isinstance(who, dict):
                     server.members.check(who)
                     if path == "/member/copy":
@@ -6642,6 +6946,10 @@ def make_handler(server):
                     if path == "/member/copy/remove":
                         return self._send(200, server.members.copy_remove(who))
                     return self._send(404, {"ok": False, "error": "Không có đường dẫn này"})
+                if path == "/ai/chat":
+                    return self._stream_ai(body)
+                if path == "/ai/settings":
+                    return self._send(200, server.ai.settings(body))
                 if path == "/stopbot":
                     return self._send(200, server.stopbot.settings(body))
                 if path == "/srbot":

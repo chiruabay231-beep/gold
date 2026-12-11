@@ -2159,6 +2159,64 @@
 
   /* ---------------- the terminal ---------------- */
 
+  /* ---------------- Claude's answers: a little markdown ---------------- */
+
+  /** The ```aurum block an answer may end with: the levels it offers to draw. */
+  function aiLevels(text) {
+    const m = /```aurum\s*([\s\S]*?)```/.exec(text || "");
+    if (!m) return [];
+    try {
+      const list = JSON.parse(m[1]).levels;
+      return Array.isArray(list) ? list.filter((l) => l && isFinite(+l.price) && +l.price > 0).slice(0, 8) : [];
+    } catch { return []; }
+  }
+
+  function aiInline(s) {
+    return esc(s)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+      .replace(/(^|[\s(])\*([^*\s][^*]*)\*(?=[\s).,:;!?]|$)/g, "$1<i>$2</i>")
+      .replace(/(^|[\s(])_([^_\s][^_]*)_(?=[\s).,:;!?]|$)/g, "$1<i>$2</i>");
+  }
+
+  /** Headings, lists, tables, code (with a copy button); the aurum block hidden, even half-written. */
+  function aiMd(src) {
+    const parts = String(src || "").replace(/```aurum[\s\S]*?(```|$)/g, "").split("```");
+    return parts.map((part, i) => {
+      if (i % 2) {
+        const code = part.replace(/^[\w+-]*\n/, "").replace(/\n$/, "");
+        return `<pre class="ai-code"><button class="ai-copy" type="button">Chép</button><code>${esc(code)}</code></pre>`;
+      }
+      const out = [];
+      let list = null, table = null, para = [];
+      const flush = () => {
+        if (para.length) { out.push(`<p>${para.map(aiInline).join("<br>")}</p>`); para = []; }
+        if (list) { out.push(`<${list.tag}>${list.items.map((x) => `<li>${aiInline(x)}</li>`).join("")}</${list.tag}>`); list = null; }
+        if (table) {
+          const rows = table.filter((r) => !/^\s*\|?[\s:|-]+\|?\s*$/.test(r)).map((r) => r.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|"));
+          out.push(`<table>${rows.map((r, j) => `<tr>${r.map((c) => `<${j ? "td" : "th"}>${aiInline(c.trim())}</${j ? "td" : "th"}>`).join("")}</tr>`).join("")}</table>`);
+          table = null;
+        }
+      };
+      part.split("\n").forEach((line) => {
+        const h = /^\s*#{1,6}\s+(.*)$/.exec(line), ul = /^\s*[-*•]\s+(.*)$/.exec(line), ol = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+        if (/^\s*\|.*\|\s*$/.test(line)) { if (!table) { flush(); table = []; } table.push(line); return; }
+        if (table) flush();
+        if (h) { flush(); out.push(`<h4>${aiInline(h[1])}</h4>`); }
+        else if (ul || ol) {
+          const tag = ul ? "ul" : "ol";
+          if (para.length || (list && list.tag !== tag)) flush();
+          if (!list) list = { tag, items: [] };
+          list.items.push((ul || ol)[1]);
+        } else if (!line.trim()) flush();
+        else if (/^\s*(---+|\*\*\*+)\s*$/.test(line)) flush();
+        else { if (list) flush(); para.push(line); }
+      });
+      flush();
+      return out.join("");
+    }).join("");
+  }
+
   const Member = {
     role: store.get("aurum.role") || "member",
     secret: null,
@@ -2259,6 +2317,10 @@
       store.set("aurum.code", null); store.set("aurum.url", null); store.set("aurum.role", null);
       ownerStore.set(null);
       this.role = "member";
+      // Claude's panel and chat are the owner's: closed and forgotten on this browser.
+      if (this.ai && this.ai.abort) this.ai.abort.abort();
+      this.ai = null; store.set("aurum.aiChat", null);
+      $("aiPanel").hidden = true; $("aiBtn").hidden = true;
       this.openLogin(message);
     },
 
@@ -5946,6 +6008,9 @@
       $("redoBtn").onclick = () => this.redoDrawing();
       $("drawBtn").onclick = () => this.toggleRail();
       $("styleBtn").onclick = () => this.chartStyleSheet();
+      $("aiBtn").hidden = !this.owner;
+      $("aiBtn").onclick = () => this.toggleAi();
+      if (this.owner && store.get("aurum.aiOpen") && window.innerWidth > 760) this.toggleAi(true);
       $("typeBtn").onclick = (e) => { e.stopPropagation(); const m = $("ctxMenu"); if (m && !m.hidden && m.querySelector(".type-list")) this.closeMenu(); else this.chartTypeMenu(e.currentTarget); };
       this.renderTypeBtn();
       $("fullBtn").onclick = () => this.setFull(!document.body.classList.contains("chart-full"));
@@ -10102,6 +10167,340 @@
         this.chart.timeScale().setVisibleLogicalRange({ from: i - 60, to: i + 90 });
       };
       if (this.interval !== "1m") { this.interval = "1m"; store.set("aurum.tf", "1m"); this.loadCandles().then(go); } else go();
+    },
+
+    /* ----- Claude: the AI assistant beside the chart (server 10.6+, owner) ----- */
+
+    aiState() {
+      if (!this.ai) {
+        let turns = [];
+        try { turns = JSON.parse(store.get("aurum.aiChat") || "[]").filter((t) => t && (t.role === "user" || t.role === "assistant")); } catch { /* none */ }
+        this.ai = { turns, busy: false, status: null, lines: [] };
+      }
+      return this.ai;
+    },
+
+    /** Kept on this browser: the questions and answers (not the chart data or pictures sent with them). */
+    aiSave() {
+      const turns = this.aiState().turns.slice(-40).map((t) => ({ role: t.role, text: t.text, meta: t.meta, error: t.error }));
+      store.set("aurum.aiChat", JSON.stringify(turns));
+    },
+
+    toggleAi(open = $("aiPanel").hidden) {
+      if (!this.owner) return;
+      $("aiPanel").hidden = !open;
+      $("aiBtn").classList.toggle("on", open);
+      store.set("aurum.aiOpen", open ? "1" : null);
+      if (!open) return;
+      this.renderAi();
+      this.loadAiStatus();
+      if (window.innerWidth > 760) setTimeout(() => { const i = $("aiInput"); if (i) i.focus(); }, 50);
+    },
+
+    async loadAiStatus() {
+      const st = this.aiState();
+      try { st.status = await this.call("/ai/status"); st.old = false; }
+      catch (e) { st.status = null; st.old = e.status === 404; }
+      this.renderAiHead();
+      if (!st.turns.length) this.renderAiLog();
+      // The server installing its Claude library: looked at again until it is done.
+      clearTimeout(st.poll);
+      if (st.status && st.status.installing && !$("aiPanel").hidden) st.poll = setTimeout(() => this.loadAiStatus(), 8000);
+    },
+
+    renderAi() {
+      const quick = [
+        ["Phân tích ICT", "Phân tích chart khung hiện tại theo ICT: xu hướng, thanh khoản đã lấy / chưa lấy, FVG đáng chú ý và kịch bản cho phiên tới."],
+        ["Kế hoạch lệnh", "Lập kế hoạch giao dịch cho phiên tới: bias, vùng vào, SL, TP và khối lượng hợp với giới hạn lỗ của tài khoản."],
+        ["Lệnh đang mở", "Đánh giá các lệnh đang mở và lệnh chờ của tôi: nên giữ, dời SL hay chốt bớt? Vì sao?"],
+        ["Nến gần nhất", "Mấy cây nến gần nhất đang nói gì? Có quét thanh khoản hay đổi cấu trúc (MSS) không?"],
+        ["Viết Pine", "Viết Pine Script v5 cho TradingView / Vela để vẽ: ", true],
+      ];
+      $("aiPanel").innerHTML = `<div class="ai-head"><b>✦ Claude</b><span class="muted small" id="aiModel"></span><span class="grow"></span>
+          <button class="icon-btn plain" id="aiNew" type="button" title="Cuộc trò chuyện mới">＋</button>
+          <button class="icon-btn plain" id="aiSet" type="button" title="Khoá API, mô hình, chi phí">⚙</button>
+          <button class="icon-btn plain" id="aiClose" type="button" title="Đóng">✕</button></div>
+        <div class="ai-log" id="aiLog"></div>
+        <div class="ai-quick">${quick.map(([label, , fill], i) => `<button type="button" data-q="${i}" title="${fill ? "Điền vào ô hỏi" : "Hỏi ngay"}">${label}</button>`).join("")}</div>
+        <form class="ai-form" id="aiForm">
+          <textarea id="aiInput" rows="2" placeholder="Hỏi Claude về chart này… (Enter gửi, Shift+Enter xuống dòng)"></textarea>
+          <div class="ai-row"><label class="check"><input type="checkbox" id="aiShot" ${store.get("aurum.aiShot") === "0" ? "" : "checked"}> Gửi kèm ảnh chart</label>
+            <span class="grow"></span><button class="btn btn-gold btn-small" id="aiSend" type="submit">Gửi</button></div>
+        </form>`;
+      $("aiClose").onclick = () => this.toggleAi(false);
+      $("aiSet").onclick = () => this.aiSettings();
+      $("aiNew").onclick = () => {
+        const st = this.aiState();
+        if (st.busy && st.abort) st.abort.abort();
+        st.turns = []; this.aiSave(); this.aiClearLevels(); this.renderAiLog();
+      };
+      $("aiShot").onchange = (e) => store.set("aurum.aiShot", e.target.checked ? null : "0");
+      $("aiPanel").querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => {
+        const [, text, fill] = quick[+b.dataset.q];
+        if (fill) { $("aiInput").value = text; $("aiInput").focus(); } else this.aiSend(text);
+      }));
+      const input = $("aiInput");
+      const grow = () => { input.style.height = "auto"; input.style.height = Math.min(140, input.scrollHeight + 2) + "px"; };
+      input.oninput = grow;
+      input.onkeydown = (e) => {
+        e.stopPropagation(); // the chart's own keys (drawing tools, F) stay off while typing
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("aiForm").requestSubmit(); }
+      };
+      $("aiForm").onsubmit = (e) => {
+        e.preventDefault();
+        const st = this.aiState();
+        if (st.busy) { if (st.abort) st.abort.abort(); return; }
+        this.aiSend(input.value);
+      };
+      $("aiLog").onclick = (e) => {
+        const copy = e.target.closest(".ai-copy");
+        if (copy) {
+          const code = copy.parentElement.querySelector("code").textContent;
+          navigator.clipboard.writeText(code).then(() => toast("Đã chép"), () => toast("Không chép được", true));
+          return;
+        }
+        const draw = e.target.closest("[data-draw]");
+        if (draw) { const t = this.aiState().turns[+draw.dataset.draw]; if (t) this.aiDrawLevels(aiLevels(t.text)); return; }
+        if (e.target.closest("[data-clear]")) this.aiClearLevels();
+      };
+      this.renderAiHead();
+      this.renderAiLog();
+    },
+
+    renderAiHead() {
+      const st = this.aiState(), s = st.status;
+      if ($("aiModel")) $("aiModel").textContent = s ? ((s.models || []).find((m) => m.id === s.model) || {}).name || "" : "";
+      if ($("aiSend")) $("aiSend").textContent = st.busy ? "Dừng" : "Gửi";
+    },
+
+    renderAiLog() {
+      const log = $("aiLog");
+      if (!log) return;
+      const st = this.aiState(), s = st.status;
+      const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+      if (!st.turns.length) {
+        const need = st.old ? `<p class="ai-err">Máy chủ bot chưa có Claude: cập nhật máy chủ lên bản 10.6 (tab Máy chủ → Cập nhật).</p>`
+          : s && s.installing ? `<p>Máy chủ đang cài thư viện Claude lần đầu (1–2 phút)<span class="ai-dots"></span></p>`
+          : s && s.installError ? `<p class="ai-err">Chưa cài được thư viện Claude trên máy chủ: ${esc(s.installError)}</p>`
+          : s && !s.hasKey && !s.envKey ? `<p><b>Chưa có khoá API Claude.</b> Bấm ⚙ ở trên để nhập khoá (tạo ở console.anthropic.com → API Keys).</p>` : "";
+        log.innerHTML = `<div class="ai-empty"><p><b>Claude</b> đọc chart bạn đang xem — nến khung hiện tại và khung lớn, các mức ICT, FVG,
+          lệnh đang mở, giới hạn quỹ và ảnh chart — rồi trả lời theo đó.</p>
+          <p>Hỏi bất cứ điều gì: phân tích, kế hoạch lệnh, giải thích một cây nến, hay nhờ viết Pine Script cho TradingView / Vela.
+          Mức giá Claude đưa ra có nút để vẽ thẳng lên chart.</p>${need}
+          <p class="small">Claude có thể sai: đây là công cụ phân tích, không phải lời khuyên đầu tư.</p></div>`;
+        return;
+      }
+      log.innerHTML = st.turns.map((t, i) => {
+        if (t.role === "user") return `<div class="ai-msg user">${esc(t.text)}${t.shot ? `<span class="ai-tag">+ ảnh chart ${esc(t.shot)}</span>` : ""}</div>`;
+        const think = t.think && (t.live || !t.text) ? `<details class="ai-think" ${t.text ? "" : "open"}><summary>Claude đang suy nghĩ${t.text ? "" : '<span class="ai-dots"></span>'}</summary><div>${esc(t.think)}</div></details>` : "";
+        const wait = t.live && !t.text && !t.think ? `<div class="ai-think">Claude đang đọc chart<span class="ai-dots"></span></div>` : "";
+        const levels = !t.live ? aiLevels(t.text) : [];
+        const meta = [];
+        if (levels.length) meta.push(`<button class="draw" type="button" data-draw="${i}">📍 Vẽ ${levels.length} mức lên chart</button>`);
+        if (levels.length && st.lines.length) meta.push(`<button type="button" data-clear>Xoá mức AI</button>`);
+        if (t.meta) meta.push(`<span>${esc(t.meta.model || "")}${t.meta.usd != null ? ` · ≈ $${Number(t.meta.usd).toFixed(3)}` : ""}</span>`);
+        return `<div class="ai-msg bot">${think}${wait}${aiMd(t.text)}${t.error ? `<p class="ai-err">⚠ ${esc(t.error)}</p>` : ""}${meta.length ? `<div class="ai-meta">${meta.join("")}</div>` : ""}</div>`;
+      }).join("");
+      if (near || st.busy) log.scrollTop = log.scrollHeight;
+    },
+
+    /** What Claude is told about the chart with a question: as text, in Vietnam time. */
+    aiContext() {
+      const d = this.digits ?? 2, f = (v) => (v == null || !isFinite(+v) ? "–" : Number(v).toFixed(d));
+      const VN = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+      const vn = (t) => VN.format(new Date(t * 1000)).replace(",", "");
+      const nowSec = Date.now() / 1000;
+      const ny = new Date().toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+      const tf = this.interval, sec = TF_SECONDS[tf] || 60;
+      const bars = this.viewBars();
+      const L = [`Mã: ${this.symbolKey()} · Khung đang xem: ${tf} · Bây giờ: ${vn(nowSec)} giờ VN (New York: ${ny})`];
+      if (this.replay) L.push(`Đang REPLAY (tua lại): chart dừng ở nến ${bars.length ? vn(bars[bars.length - 1].time) : "–"}, các nến sau đó bị ẩn.`);
+      else if (this.bid) L.push(`Giá hiện tại: bid ${f(this.bid)} / ask ${f(this.ask)}`);
+      const rows = (list, n, label) => {
+        if (!list || !list.length) return;
+        L.push(`\n${label} — giờ mở nến (VN) mở cao thấp đóng:`);
+        list.slice(-n).forEach((b) => L.push(`${vn(b.time)} ${f(b.open)} ${f(b.high)} ${f(b.low)} ${f(b.close)}`));
+      };
+      rows(bars, sec < 60 ? 240 : 160, `Nến ${tf} gần nhất`);
+      const h = this.htfData && this.htfData.key === this.symbolKey() ? this.htfData : null;
+      if (h && bars.length) {
+        const upTo = bars[bars.length - 1].time + sec, cut = (l) => (l || []).filter((c) => c.time < upTo);
+        if (sec < 86400) rows(cut(h.d1), 15, "Nến ngày D1");
+        if (sec < 14400) rows(cut(h.h4), 30, "Nến H4");
+        if (sec < 3600) rows(cut(h.h1), 48, "Nến H1");
+      }
+      const ict = this.ict;
+      if (ict && bars.length) {
+        const px = this.replay ? bars[bars.length - 1].close : (this.bid || bars[bars.length - 1].close);
+        const at = (i) => (bars[i] ? vn(bars[i].time) : "–");
+        const seen = new Set();
+        const lv = (ict.levels || []).filter((l) => l.label && l.price > 0).filter((l) => {
+          const k = l.label + "|" + f(l.price);
+          if (seen.has(k)) return false;
+          seen.add(k); return true;
+        }).sort((a, b) => Math.abs(a.price - px) - Math.abs(b.price - px)).slice(0, 30).sort((a, b) => b.price - a.price);
+        if (lv.length) {
+          L.push("\nMức ICT trên chart (cao → thấp; AS = phiên Á, LO = London, NYAM / NYL / NYPM = New York sáng / trưa / chiều, .H / .L = đỉnh / đáy phiên, PDH / PDL = đỉnh / đáy hôm trước, DO = giá mở ngày):");
+          lv.forEach((l) => L.push(`${l.label}: ${f(l.price)}${l.mitigated || (l.end != null && l.kind !== "open") ? " (giá đã chạm)" : ""}`));
+        }
+        const gaps = (ict.fvgs || []).filter((g) => g.running).slice(-12);
+        if (gaps.length) {
+          L.push("\nFVG / IFVG còn hiệu lực:");
+          gaps.forEach((g) => L.push(`${g.inverse ? "IFVG" : "FVG"} ${g.bull ? "tăng" : "giảm"} ${f(g.bottom)}–${f(g.top)} (nến ${at(g.start)})${g.touched ? ", giá đã chạm vào" : ""}`));
+        }
+        const sweeps = (ict.sweeps || []).slice(-6);
+        if (sweeps.length) { L.push("\nQuét thanh khoản gần đây:"); sweeps.forEach((s) => L.push(`${s.label || (s.bull ? "đáy" : "đỉnh")} ${f(s.price)} bị quét lúc ${at(s.index)}`)); }
+        const breaks = (ict.breaks || []).slice(-6);
+        if (breaks.length) { L.push("\nPhá cấu trúc gần đây:"); breaks.forEach((b) => L.push(`${b.shift ? "MSS" : "BOS"} ${b.bull ? "tăng" : "giảm"} qua ${f(b.price)} lúc ${at(b.end)}`)); }
+      }
+      const a = this.account;
+      if (a && a.balance != null) L.push(`\nTài khoản MT5${a.server ? " " + a.server : ""}: số dư ${money(a.balance)}, vốn ${money(a.equity)}${a.currency ? " " + a.currency : ""}`);
+      const pos = this.positions || [], ord = this.orders || [];
+      if (pos.length) {
+        L.push("Lệnh đang mở:");
+        pos.forEach((p) => L.push(`${p.symbol} ${sideName(p.side)} ${p.lots} lot, vào ${f(p.entry)}, SL ${p.stop ? f(p.stop) : "không"}, TP ${p.target ? f(p.target) : "không"}, lãi/lỗ ${signed(this.liveProfit(p))}, mở ${vn(p.time)}`));
+      } else if (a) L.push("Không có lệnh đang mở.");
+      if (ord.length) {
+        L.push("Lệnh chờ:");
+        ord.forEach((o) => L.push(`${o.symbol} ${sideName(o.side)} ${String(o.kind || "").toUpperCase()} ${o.lots} lot @ ${f(o.entry)}, SL ${o.stop ? f(o.stop) : "không"}, TP ${o.target ? f(o.target) : "không"}`));
+      }
+      const brief = (v) => { try { const s = JSON.stringify(v); return s.length > 1500 ? s.slice(0, 1500) + "…" : s; } catch { return ""; } };
+      if (this.prop && this.prop.ok && this.prop.active !== false) L.push("Giới hạn quỹ (prop firm), dữ liệu của máy chủ: " + brief(this.prop));
+      if (this.dayLock && this.dayLock.ok) L.push("Mục tiêu ngày / khoá giao dịch: " + brief(this.dayLock));
+      return L.join("\n");
+    },
+
+    /** The chart as a JPEG (with the app's own ICT boxes / lines, drawn on its canvas), at most 1400 px wide. */
+    aiShot() {
+      try {
+        const src = this.chart && this.chart.takeScreenshot();
+        if (!src || !src.width) return null;
+        const k = Math.min(1, 1400 / src.width), c = document.createElement("canvas");
+        c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+        c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
+        return c.toDataURL("image/jpeg", 0.8);
+      } catch { return null; }
+    },
+
+    async aiSend(question) {
+      const st = this.aiState(), text = String(question || "").trim();
+      if (st.busy || !text) return;
+      if (!this.base || !this.secret) return toast("Chưa kết nối máy chủ", true);
+      const turn = { role: "user", text, context: this.aiContext() };
+      if ($("aiShot") && $("aiShot").checked) {
+        turn.image = this.aiShot();
+        if (turn.image) turn.shot = `${this.symbolKey()} ${this.interval}`;
+      }
+      const ans = { role: "assistant", text: "", think: "", live: true };
+      st.turns.push(turn, ans);
+      // Pictures go with the last 3 questions only (the request stays small).
+      st.turns.filter((t) => t.image).slice(0, -3).forEach((t) => delete t.image);
+      st.busy = true;
+      $("aiInput").value = ""; $("aiInput").style.height = "";
+      this.renderAiHead(); this.renderAiLog();
+      const body = { messages: st.turns.filter((t) => t !== ans).map((t) => ({ role: t.role, text: t.text, context: t.context, image: t.image })) };
+      const ctrl = (st.abort = new AbortController());
+      let frame = null;
+      const paint = () => { if (!frame) frame = requestAnimationFrame(() => { frame = null; this.renderAiLog(); }); };
+      try {
+        const res = await fetch(this.base + "/ai/chat", {
+          method: "POST", cache: "no-store", signal: ctrl.signal, body: JSON.stringify(body),
+          headers: { Authorization: "Bearer " + this.secret, "Content-Type": "application/json", "ngrok-skip-browser-warning": "1" },
+        });
+        if (res.status === 404) throw new Error("Máy chủ bot chưa có Claude: cập nhật máy chủ lên bản 10.6");
+        if (!res.ok || !res.body) { const d = await res.json().catch(() => null); throw new Error((d && d.error) || "Máy chủ báo lỗi " + res.status); }
+        const reader = res.body.getReader(), dec = new TextDecoder();
+        let buf = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let i;
+          while ((i = buf.indexOf("\n\n")) >= 0) {
+            const line = buf.slice(0, i).split("\n").find((l) => l.startsWith("data:"));
+            buf = buf.slice(i + 2);
+            if (!line) continue;
+            let m;
+            try { m = JSON.parse(line.slice(5)); } catch { continue; }
+            if (m.t === "text") ans.text += m.v;
+            else if (m.t === "think") ans.think += m.v;
+            else if (m.t === "error") ans.error = m.v;
+            else if (m.t === "done") { ans.meta = m; if (st.status) st.status.spentMonth = m.spentMonth; }
+            paint();
+          }
+        }
+        if (!ans.text && !ans.error) ans.error = "Kết nối bị ngắt trước khi Claude trả lời xong";
+      } catch (e) {
+        if (ctrl.signal.aborted) { if (!ans.text) ans.error = "Đã dừng"; }
+        else ans.error = e instanceof TypeError ? "Không nối được máy chủ bot" : e.message;
+      } finally {
+        if (frame) cancelAnimationFrame(frame);
+        ans.live = false; st.busy = false; st.abort = null;
+        this.aiSave(); this.renderAiHead(); this.renderAiLog();
+      }
+    },
+
+    aiDrawLevels(levels) {
+      if (!this.series || !levels.length) return;
+      this.aiClearLevels();
+      const color = { entry: "#f2c14e", sl: "#ef5350", tp: "#26a69a" };
+      this.aiState().lines = levels.map((l) => this.series.createPriceLine({
+        price: +l.price, color: color[l.kind] || "#a78bfa", lineWidth: 1, lineStyle: 2, axisLabelVisible: true,
+        title: "AI " + String(l.label || "").slice(0, 24),
+      }));
+      toast(`Đã vẽ ${levels.length} mức của Claude (nét đứt, "Xoá mức AI" để bỏ)`);
+      this.renderAiLog();
+    },
+
+    aiClearLevels() {
+      const st = this.aiState();
+      st.lines.forEach((line) => { try { this.series.removePriceLine(line); } catch { /* chart rebuilt */ } });
+      st.lines = [];
+      this.renderAiLog();
+    },
+
+    async aiSettings() {
+      const st = this.aiState();
+      await this.loadAiStatus();
+      const s = st.status;
+      if (!s) return toast(st.old ? "Máy chủ bot chưa có Claude: cập nhật lên bản 10.6" : "Chưa kết nối được máy chủ", true);
+      const lib = s.installed ? `<span class="ok">đã cài (anthropic ${esc(s.sdkVersion || "")})</span>`
+        : s.installing ? "đang cài…" : s.installError ? `<span class="bad">lỗi: ${esc(s.installError)}</span>` : "chưa cài (tự cài khi lưu khoá)";
+      const key = s.hasKey ? `<span class="ok">đã lưu (…${esc(s.keyEnd)})</span>` : s.envKey ? `<span class="ok">dùng ANTHROPIC_API_KEY của Windows</span>` : `<span class="bad">chưa có</span>`;
+      const effort = [["low", "Nhanh"], ["medium", "Vừa"], ["high", "Kỹ"]];
+      sheet.open(`<h3>✦ Claude</h3>
+        <div class="ai-set">
+          <p class="muted small">Claude chạy qua máy chủ bot của bạn và cần <b>khoá API của Anthropic</b> (tính tiền theo lượt hỏi, riêng với gói Claude.ai):
+            vào <b>console.anthropic.com</b> → API Keys → Create Key, nạp ít credit, rồi dán khoá vào đây. Khoá chỉ lưu trong config.json trên máy Windows,
+            không bao giờ gửi ngược về web. Đừng gửi khoá cho ai, kể cả trong ảnh chụp màn hình.</p>
+          <p class="small">Thư viện trên máy chủ: ${lib}<br>Khoá API: ${key}<br>Đã dùng tháng này: <b>≈ $${Number(s.spentMonth || 0).toFixed(2)}</b></p>
+          <label>Khoá API mới</label>
+          <input id="aiKey" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false">
+          <div class="row"><button class="btn btn-gold btn-small" id="aiKeySave" type="button">Lưu khoá</button>
+            ${s.hasKey ? `<button class="btn btn-ghost btn-small" id="aiKeyDel" type="button">Xoá khoá</button>` : ""}</div>
+          <label>Mô hình</label>
+          <select id="aiModelSel">${(s.models || []).map((m) => `<option value="${m.id}" ${m.id === s.model ? "selected" : ""}>${esc(m.name)} — $${m.in} / $${m.out} mỗi 1 triệu token vào / ra</option>`).join("")}</select>
+          <label>Mức suy nghĩ</label>
+          <div class="chips" id="aiEffort">${effort.map(([v, n]) => `<button type="button" data-e="${v}" class="${v === s.effort ? "on" : ""}">${n}</button>`).join("")}</div>
+          <p class="muted small">Một câu hỏi kèm ảnh chart thường tốn khoảng $0.03–0.10 với Opus 5.5 (mức Vừa); Sonnet rẻ bằng nửa, Haiku rẻ hơn nhiều.
+            "Kỹ" nghĩ lâu và tốn hơn, "Nhanh" trả lời nhanh và rẻ hơn.</p>
+        </div>`, (el) => {
+        const save = (body, done) => act(null, async () => { st.status = await this.call("/ai/settings", body); this.renderAiHead(); this.renderAiLog(); }, done);
+        el.querySelector("#aiKeySave").onclick = async () => {
+          const k = el.querySelector("#aiKey").value.trim();
+          if (!k) return toast("Dán khoá API vào ô trước", true);
+          await save({ key: k }, "Đã lưu khoá Claude trên máy chủ");
+          sheet.close();
+          this.loadAiStatus();
+        };
+        const del = el.querySelector("#aiKeyDel");
+        if (del) del.onclick = async () => { if (confirm("Xoá khoá API Claude khỏi máy chủ?")) { await save({ key: "" }, "Đã xoá khoá"); sheet.close(); } };
+        el.querySelector("#aiModelSel").onchange = (e) => save({ model: e.target.value }, "Đã đổi mô hình");
+        el.querySelectorAll("[data-e]").forEach((b) => (b.onclick = () => {
+          el.querySelectorAll("[data-e]").forEach((x) => x.classList.toggle("on", x === b));
+          save({ effort: b.dataset.e });
+        }));
+      });
     },
 
     /* ----- ICT layer ----- */

@@ -114,6 +114,8 @@ Set-Content -Path (Join-Path $Dir "python.txt") -Value $python -Encoding ASCII
 Step "Cài thư viện MetaTrader5 (cho giai đoạn 2)"
 & $python -m pip install --upgrade --quiet MetaTrader5
 if ($LASTEXITCODE -ne 0) { Write-Host "Không cài được MetaTrader5 — giai đoạn 1 (Binance) vẫn chạy bình thường." -ForegroundColor Yellow }
+# Claude (the website's AI panel); the server installs it itself later if this fails.
+& $python -m pip install --upgrade --quiet anthropic
 
 Step "Tải Cloudflare Tunnel"
 Invoke-WebRequest -Uri $CloudflaredUrl -OutFile (Join-Path $Dir "cloudflared.exe") -UseBasicParsing
