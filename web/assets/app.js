@@ -9581,7 +9581,12 @@
       // What the chart's own canvas paints: a colour, a gradient, or nothing over the picture.
       const paint = type === "gradient" ? { type: "gradient", topColor: st.bg, bottomColor: st.bg2 || st.bg }
         : image ? { type: "solid", color: "rgba(0,0,0,0)" } : { type: "solid", color: bg };
-      const layoutOf = () => Object.assign(axisFont(bg, light), { background: paint });
+      // Axis text dark on a light background, light on a dark one (the colour picked, not the site's theme).
+      const lumOf = (hex) => { const m = /^#([0-9a-f]{6})/i.exec(String(hex || "")); if (!m) return null; const n = parseInt(m[1], 16); return ((n >> 16) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114) / 255; };
+      const l1 = image ? null : lumOf(bg), l2 = type === "gradient" ? lumOf(st.bg2 || st.bg) : l1;
+      const lum = l1 == null ? (light ? 1 : 0) : (l1 + (l2 == null ? l1 : l2)) / 2;
+      const axisText = lum > 0.55 ? "#000000" : "#f1f4f9";
+      const layoutOf = () => Object.assign(axisFont(bg, light), { textColor: axisText, background: paint });
       this.applyChartBgImage(image, bg);
       // The default grid: faint grey on the black chart, light on the white one.
       const grid = st.grid === "#1a2233" ? (light ? "#eef0f4" : "#141417") : st.grid;
@@ -9589,7 +9594,7 @@
         layout: layoutOf(),
         grid: { vertLines: { color: grid, visible: st.vGrid }, horzLines: { color: grid, visible: st.hGrid } },
         rightPriceScale: { borderColor: light ? "#d6dae1" : "#1e1e23" },
-        timeScale: { borderColor: light ? "#d6dae1" : "#1e1e23", secondsVisible: st.seconds || isSecTF(this.interval) },
+        timeScale: { borderColor: light ? "#d6dae1" : "#1e1e23", secondsVisible: st.seconds || isSecTF(this.interval), minimumHeight: 36 },
         crosshair: this.crossOptions(st),
       });
       const look = this.look = candleLook(st, bg);
@@ -9617,7 +9622,7 @@
         this.chart2.applyOptions({
           layout: layout2,
           grid: { vertLines: { color: grid, visible: st.vGrid }, horzLines: { color: grid, visible: st.hGrid } },
-          rightPriceScale: { borderColor: light ? "#d6dae1" : "#1e1e23" }, timeScale: { borderColor: light ? "#d6dae1" : "#1e1e23" },
+          rightPriceScale: { borderColor: light ? "#d6dae1" : "#1e1e23" }, timeScale: { borderColor: light ? "#d6dae1" : "#1e1e23", minimumHeight: 36 },
           crosshair: this.crossOptions(st),
         });
         this.series2.applyOptions(candles);
@@ -11101,48 +11106,47 @@
       const sess = this.replay ? "" : this.sessionRow(nowS);
       const all = showInd.news && this.news && !this.replay ? this.goldEvents(2) : [];
       const dayOf = (t) => new Date(t * 1000).toDateString();
-      // Today's still to come (or out less than 15 minutes ago), else the next day with news; 5 rows at most.
-      let list = all.filter((e) => dayOf(e.time) === dayOf(nowS) && e.time > nowS - 900);
-      if (!list.some((e) => e.time > nowS)) {
+      // Out in the last 5 minutes: only whether it is good or bad for gold.
+      const flash = all.filter((e) => e.time <= nowS && nowS < e.time + 300).slice(-2);
+      // To come: today's, else the next day that has some; 4 at most.
+      let list = all.filter((e) => e.time > nowS && dayOf(e.time) === dayOf(nowS));
+      if (!list.length) {
         const next = all.find((e) => e.time > nowS);
-        if (next) list = list.concat(all.filter((e) => dayOf(e.time) === dayOf(next.time) && e.time > nowS));
+        if (next) list = all.filter((e) => e.time > nowS && dayOf(e.time) === dayOf(next.time));
       }
-      // The red news from 1 minute before it comes out until 15 minutes after: a card on top with the
-      // countdown, then how gold took it (TỐT / XẤU from the move since the release).
-      // The card from 1 minute before the release until 1 minute after it, then gone.
-      const live = this.goldEvents(3).find((e) => nowS >= e.time - 60 && nowS <= e.time + 60);
-      if (live) list = list.filter((e) => e !== live);
-      list = list.slice(0, 5);
-      box.hidden = !list.length && !live && !sess;
-      if (box.hidden) return;
+      list = list.slice(0, 4);
+      box.hidden = !list.length && !flash.length && !sess;
+      if (box.hidden) { box.innerHTML = ""; return; }
       const two = (n) => String(n).padStart(2, "0");
       const left = (sec) => { const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = Math.floor(sec % 60); return h ? `${h}:${two(m)}:${two(x)}` : `${m}:${two(x)}`; };
       const day = (t) => (dayOf(t) === dayOf(nowS) ? "" : new Date(t * 1000).toLocaleDateString("vi-VN", { weekday: "short" }) + " ");
+      const short = (e) => { const n = e.title.replace(/\s+(m\/m|q\/q|y\/y)$/i, "").replace(/^Advance\s+/i, ""); return n.length > 16 ? n.slice(0, 15) + "…" : n; };
       const sec = TF_SECONDS[this.interval] || 60;
-      let card = "";
-      if (live) {
-        let line;
-        if (nowS < live.time) line = `<span class="muted">Sắp ra tin · chờ phản ứng giá</span>`;
-        else {
-          const i = this.bars.findIndex((b) => b.time + sec > live.time);
-          const ref = i >= 0 ? this.bars[i].open : null;
-          const price = this.bid != null ? this.bid : this.bars.length ? this.bars[this.bars.length - 1].close : null;
-          const verdict = price != null ? this.verdict(ref != null ? price - ref : null, price) : { text: "Đang đo phản ứng giá…", cls: "" };
-          line = `<b class="${verdict.cls}">${esc(verdict.text)}</b>`;
-        }
-        const t = live.time - nowS, when = t > 0 ? `còn ${Math.ceil(t)}s` : `${Math.floor(-t / 60) ? Math.floor(-t / 60) + "′ " : ""}${Math.floor(-t % 60)}s`;
-        card = `<div class="ns-live${t > 0 ? " soon" : ""}" title="${esc(live.title)}"><div>📰 <b>${esc(live.title)}</b> <span class="muted">${when}</span></div><div>${line}</div></div>`;
-      }
-      box.innerHTML = sess + card + list.map((e) => {
-        const v = this.newsVerdict(e), soon = e.time > nowS && e.time - nowS < 900;
-        const when = e.time > nowS ? left(e.time - nowS) : `✓ ${Math.max(0, Math.round((nowS - e.time) / 60))}′`;
-        const tip = `${e.title} · Dự báo ${e.forecast || "–"} · Trước ${e.previous || "–"}${e.actual ? " · Thực tế " + e.actual : ""}${v ? " · " + v.text : ""}`;
-        const name = e.title.replace(/\s+(m\/m|q\/q|y\/y)$/i, "").replace(/^Advance\s+/i, "");
-        return `<div class="ns ${e.impact === "High" ? "red" : "yellow"}${soon ? " soon" : ""}${e.time <= nowS ? " past" : ""}" title="${esc(tip)}">
-          <span class="dot"></span><b>${day(e.time)}${clock(e.time).slice(0, 5)}</b><span class="nm">${esc(name.length > 16 ? name.slice(0, 15) + "…" : name)}</span>
-          <span class="cd">${when}</span>${v && v.cls !== "muted" ? `<span class="vd ${v.cls}">${v.cls === "pos" ? "▲" : "▼"}</span>` : ""}</div>`;
+      // Good (1) / bad (-1) / unclear (0) for gold: the figure against the forecast once it is out,
+      // else gold's own move since the release.
+      const goldOf = (e) => {
+        const v = this.newsVerdict(e);
+        if (v && v.out) return v.cls === "pos" ? 1 : v.cls === "neg" ? -1 : 0;
+        const i = this.bars.findIndex((b) => b.time + sec > e.time);
+        const ref = i >= 0 ? this.bars[i].open : null;
+        const price = this.bid != null ? this.bid : this.bars.length ? this.bars[this.bars.length - 1].close : null;
+        if (ref == null || price == null) return null;
+        const mv = price - ref;
+        return Math.abs(mv) < price * 0.0001 ? 0 : mv > 0 ? 1 : -1;
+      };
+      const flashes = flash.map((e) => {
+        const g = goldOf(e);
+        const [cls, txt] = g == null ? ["wait", "Đang đo…"] : g > 0 ? ["good", "TỐT cho vàng ▲"] : g < 0 ? ["bad", "XẤU cho vàng ▼"] : ["flat", "Chưa rõ"];
+        const tip = `${e.title} · Dự báo ${e.forecast || "–"} · Trước ${e.previous || "–"}${e.actual ? " · Thực tế " + e.actual : ""}`;
+        return `<div class="ns-flash ${cls}" title="${esc(tip)}"><span class="nm">${esc(short(e))}</span><b>${txt}</b></div>`;
       }).join("");
-      box.querySelectorAll(".ns").forEach((b) => (b.onclick = () => this.setTab("news")));
+      box.innerHTML = flashes + sess + list.map((e) => {
+        const soon = e.time - nowS < 900;
+        const tip = `${e.title} · Dự báo ${e.forecast || "–"} · Trước ${e.previous || "–"}`;
+        return `<div class="ns ${e.impact === "High" ? "red" : "yellow"}${soon ? " soon" : ""}" title="${esc(tip)}">
+          <span class="dot"></span><b>${day(e.time)}${clock(e.time).slice(0, 5)}</b><span class="nm">${esc(short(e))}</span><span class="cd">${left(e.time - nowS)}</span></div>`;
+      }).join("");
+      box.querySelectorAll(".ns, .ns-flash").forEach((b) => (b.onclick = () => this.setTab("news")));
     },
 
     /** The candle's own last-price line and label, hidden while the bid / ask lines stand in for them. */
@@ -12073,34 +12077,8 @@
 
     updateFlow() {
       this.renderNewsStrip();
-      const box = $("flowBox");
-      // (A red release's live verdict is in the news rows at the right.)
-      const allowed = this.owner || this.features.sharkflow !== false;
-      const f = allowed && showInd.flow && window.ICT ? window.ICT.sharkFlow(this.viewBars()) : null;
-      if (!f) { box.hidden = true; return; }
-      const pct = (f.flow >= 0 ? "+" : "") + Math.round(f.flow * 100) + "%";
-      const verdict = f.flow >= 0.25 ? ["Tiền VÀO mạnh", "pos"] : f.flow >= 0.08 ? ["Tiền đang vào", "pos"] : f.flow > -0.08 ? ["Tiền cân bằng", "muted"] : f.flow > -0.25 ? ["Tiền đang ra", "neg"] : ["Tiền RA mạnh", "neg"];
-      const advice = {
-        strongUp: ["Giá tăng + tiền vào → xu hướng tăng khoẻ, ưu tiên MUA", "pos"],
-        weakUp: ["⚠️ Giá tăng nhưng tiền RA → tăng yếu, dễ đảo chiều giảm", "warn-t"],
-        strongDown: ["Giá giảm + tiền ra → xu hướng giảm khoẻ, ưu tiên BÁN", "neg"],
-        weakDown: ["⚠️ Giá giảm nhưng tiền VÀO → có người gom hàng, dễ bật tăng", "warn-t"],
-        flat: ["Giá đi ngang → chờ dòng tiền chọn hướng", "muted"],
-      }[f.situation];
-      box.hidden = false;
-      const min = store.get("aurum.flowMin") === "1";
-      box.classList.toggle("min", min);
-      if (min) {
-        // Folded: one line, the verdict and the zone prices; a tap opens it again.
-        const z = f.zones && showInd.zones ? f.zones : [];
-        const buy = z.find((x) => x.demand), sell = z.find((x) => !x.demand), d = this.digits;
-        box.innerHTML = `🦈 <b class="${verdict[1]}">${verdict[0]} ${pct}</b>${buy ? ` · <span class="pos">🟢 ${fmt(buy.bottom, d)}–${fmt(buy.top, d)}</span>` : ""}${sell ? ` · <span class="neg">🔴 ${fmt(sell.bottom, d)}–${fmt(sell.top, d)}</span>` : ""}<button type="button" class="flow-x" title="Mở rộng">▾</button>`;
-        box.onclick = () => { store.set("aurum.flowMin", "0"); this.updateFlow(); };
-        return;
-      }
-      box.onclick = null;
-      box.innerHTML = `<div>🦈 Dòng tiền <b class="${verdict[1]}">${verdict[0]} ${pct}</b>${f.shark ? ` <span class="${f.shark.buying ? "pos" : "neg"}">· cá mập ${f.shark.buying ? "MUA" : "BÁN"} ×${f.shark.ratio.toFixed(1)}</span>` : ""}<button type="button" class="flow-x" title="Thu gọn còn 1 dòng (chart cao hơn)">▴</button></div><div class="${advice[1]}">${advice[0]}</div>${this.zonesLine(f)}`;
-      box.querySelector(".flow-x").onclick = (e) => { e.stopPropagation(); store.set("aurum.flowMin", "1"); this.updateFlow(); };
+      // The money-flow box is gone: the shark bubbles on the chart say it.
+      $("flowBox").hidden = true;
     },
 
     /** Shark supply / demand: the bands under the candles, their names over them (`labels`). */
@@ -12174,14 +12152,6 @@
         },
       });
       open();
-    },
-
-    /** The strongest demand under the price and supply above it: where to look for an entry. */
-    zonesLine(f) {
-      if (!showInd.zones || !f.zones || !f.zones.length) return "";
-      const buy = f.zones.find((z) => z.demand), sell = f.zones.find((z) => !z.demand), d = this.digits;
-      const txt = (z) => `<b>${fmt(z.bottom, d)}–${fmt(z.top, d)}</b> <span class="muted">(${Math.round(z.strength * 100)}%)</span>`;
-      return `<div class="small">${buy ? `<span class="pos">🟢 Chờ MUA</span> ${txt(buy)}` : ""}${buy && sell ? " · " : ""}${sell ? `<span class="neg">🔴 Chờ BÁN</span> ${txt(sell)}` : ""}</div>`;
     },
   };
 

@@ -1689,3 +1689,28 @@ body.chart-full .ai-btn.ai-fab { right: 58px; bottom: 44px; }
 @media (max-width: 600px) {
   .chart-title #ticket.quick-trade { order: 7; flex: 1 1 100%; margin-left: 0; }
 }
+
+/* ============ News on the toolbar row (right end); nothing between the toolbar and the chart ============ */
+.chart-sub { display: none !important; }
+.chart-tools #newsStrip { margin-left: auto; flex: 0 1 auto; min-width: 0; max-width: 60%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 0; }
+.chart-tools #newsStrip::-webkit-scrollbar { display: none; }
+.chart-tools #newsStrip[hidden] { display: none; }
+.news-strip .ns { flex: none; }
+/* Just out (5 minutes): good or bad for gold, nothing else */
+.news-strip .ns-flash { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 10px; border-radius: 8px; cursor: pointer; white-space: nowrap;
+  font: 600 12px/1 var(--font); border: 1px solid var(--line2); background: var(--glass); }
+.news-strip .ns-flash .nm { color: var(--text2); }
+.news-strip .ns-flash b { font-weight: 800; letter-spacing: .02em; }
+.news-strip .ns-flash.good { border-color: rgba(20, 184, 138, .6); background: rgba(20, 184, 138, .14); animation: flashGood 1.6s ease-in-out infinite; }
+.news-strip .ns-flash.good b { color: var(--up); }
+.news-strip .ns-flash.bad { border-color: rgba(240, 69, 90, .6); background: rgba(240, 69, 90, .14); animation: flashBad 1.6s ease-in-out infinite; }
+.news-strip .ns-flash.bad b { color: var(--down); }
+.news-strip .ns-flash.flat b, .news-strip .ns-flash.wait b { color: var(--muted); }
+@keyframes flashGood { 50% { box-shadow: 0 0 14px rgba(20, 184, 138, .45); } }
+@keyframes flashBad { 50% { box-shadow: 0 0 14px rgba(240, 69, 90, .45); } }
+@media (max-width: 600px) {
+  .chart-tools #newsStrip { flex: 1 1 100%; max-width: 100%; margin-left: 0; justify-content: flex-start; }
+}
+/* the news take the room left on the toolbar row; when more than fits, they scroll (from the left, not cut) */
+.chart-tools #newsStrip { flex: 1 1 240px; min-width: 240px; max-width: none; justify-content: flex-start; }
+.chart-tools #newsStrip > :first-child { margin-left: auto; }
