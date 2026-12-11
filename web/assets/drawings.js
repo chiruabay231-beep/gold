@@ -929,6 +929,7 @@
       const shown = this.hidden ? [] : this.list.filter((d) => this.shownNow(d));
       const all = this.pending ? shown.concat([this.pending]) : shown;
       if (!all.length) return;
+      const focus = !!this.selected && shown.some((x) => x.id === this.selected);
       g.save();
       all.forEach((d) => {
         const pts = d.pts.map((p) => [this.x(p.t), this.y(p.p)]);
@@ -938,6 +939,15 @@
         const c = this.pivot(d, pts);
         if (c) { g.translate(c[0], c[1]); g.rotate(d.rot * Math.PI / 180); g.translate(-c[0], -c[1]); }
         g.save();
+        // The picked drawing stands out: a soft glow in its colour, the others faded behind it.
+        const picked = d.id === this.selected && d !== this.pending;
+        if (picked) {
+          // A wide glow drawn first (faint), then the drawing itself with a tighter one on top.
+          g.save(); g.globalAlpha = 0.55; g.shadowColor = alpha(d.color, 1); g.shadowBlur = 22;
+          try { this.paintOne(g, d, pts, w, h); } catch { /* none */ }
+          g.restore();
+          g.shadowColor = alpha(d.color, 0.95); g.shadowBlur = 8;
+        } else if (focus && d !== this.pending && !(this.multi && this.multi.has(d.id))) g.globalAlpha = 0.4;
         try { this.paintOne(g, d, pts, w, h); } catch { /* skip a broken drawing */ }
         g.restore();
         if (d.id === this.selected && d !== this.pending && !d.rot) { try { this.paintAddText(g, d, pts, w); } catch { /* none */ } }
@@ -957,17 +967,23 @@
           }
         }
         if (d.id === this.selected || d === this.pending || (this.multi && this.multi.has(d.id))) {
-          // Handles: a soft halo, then a ring in the drawing's colour on the chart's background.
-          const light = document.documentElement.dataset.theme === "light";
+          // Handles, clear to grab: a glowing halo, a white knob ringed in the drawing's colour, a dot inside.
           this.handles(d, pts).forEach(([a, b], i) => {
+            const side = d.tool === "rectangle" && i >= 4 && g.roundRect;
             g.setLineDash([]);
-            g.fillStyle = alpha(d.color, 0.18);
-            g.beginPath(); g.arc(a, b, 8, 0, Math.PI * 2); g.fill();
-            g.fillStyle = light ? "#ffffff" : "#0b0f17"; g.strokeStyle = d.color; g.lineWidth = 2;
+            g.fillStyle = alpha(d.color, 0.22);
+            g.beginPath(); g.arc(a, b, 11, 0, Math.PI * 2); g.fill();
+            g.save();
+            g.shadowColor = "rgba(0, 0, 0, 0.45)"; g.shadowBlur = 6; g.shadowOffsetY = 1;
+            g.fillStyle = "#ffffff"; g.strokeStyle = d.color; g.lineWidth = 2.5;
             g.beginPath();
             // A rectangle's side handles are small squares (its corners round), as on Topstep.
-            if (d.tool === "rectangle" && i >= 4 && g.roundRect) g.roundRect(a - 4.5, b - 4.5, 9, 9, 2); else g.arc(a, b, 4.5, 0, Math.PI * 2);
-            g.fill(); g.stroke();
+            if (side) g.roundRect(a - 5.5, b - 5.5, 11, 11, 3); else g.arc(a, b, 6, 0, Math.PI * 2);
+            g.fill();
+            g.shadowColor = "transparent"; g.stroke();
+            g.restore();
+            g.fillStyle = d.color;
+            g.beginPath(); g.arc(a, b, 2.2, 0, Math.PI * 2); g.fill();
           });
         }
         g.restore();

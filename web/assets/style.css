@@ -1490,3 +1490,17 @@ html[data-theme="light"] .fav-bar button.on { color: #9a6a00; background: rgba(2
   .chart-tools .ai-btn span { display: none; }
   .tabs button { padding: 7px 12px; gap: 6px; }
 }
+
+/* quick trade: top right by the price scale (--psw = its width), top left while a label sits there */
+.quick-trade { left: auto; right: calc(var(--psw, 62px) + 8px); }
+.quick-trade.at-left { right: auto; left: 6px; }
+/* the second chart's: level with the first one's, its name stays at the top left */
+.quick-trade.second { top: 6px; }
+
+/* the drawing bar of a picked drawing: framed in gold, the drawing's colour and name up front */
+.draw-bar.sel { border-color: rgba(242, 193, 78, .55);
+  box-shadow: 0 0 0 1px rgba(242, 193, 78, .18), 0 0 24px rgba(242, 193, 78, .16), 0 14px 34px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .06); }
+.draw-bar.sel .db-tool { color: #fff; background: var(--dc, var(--gold)); box-shadow: 0 0 14px var(--dc, var(--gold)), inset 0 1px 0 rgba(255, 255, 255, .3); }
+.draw-bar .db-name { display: inline-flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 4px 0 2px; font: 700 12.5px/1.05 var(--font); color: var(--text); }
+.draw-bar .db-name small { font: 700 9px/1 var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--gold); }
+@media (max-width: 600px) { .draw-bar .db-name { display: none; } }

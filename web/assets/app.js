@@ -6503,6 +6503,29 @@
       return Math.max(6, Math.round(w * 0.28 / this.comfortSpacing(el)));
     },
 
+    /** The chart's width changes after the bars are in (the page still laying out on a reload, the Claude
+     *  panel opening, a split divider dragged): the same neat view again for the new width, as long as
+     *  it was not zoomed or scrolled by hand since. */
+    watchComfort() {
+      if (this.comfortWatch || !window.ResizeObserver) return;
+      this.comfortWatch = new ResizeObserver(() => this.keepComfort());
+      this.comfortWatch.observe($("chart"));
+    },
+    keepComfort() {
+      const c = this.comfortAt, w = $("chart").clientWidth;
+      if (!c || !this.chart || this.replay || !w || Math.abs(w - c.w) < 8) return;
+      const ts = this.chart.timeScale(), n = this.viewBars().length;
+      if (n < 2) return;
+      const a = ts.logicalToCoordinate(n - 2), b = ts.logicalToCoordinate(n - 1);
+      // Zoomed or scrolled back by hand: that view stays (and this stops until the next timeframe / symbol).
+      if (a == null || b == null || Math.abs(b - a - c.sp) > 0.06 * c.sp || Math.abs(ts.scrollPosition() - (this.viewOffset ?? 8)) > 3) { this.comfortAt = null; return; }
+      const sp = this.comfortSpacing();
+      this.viewOffset = this.comfortOffset();
+      ts.applyOptions({ barSpacing: sp, rightOffset: this.viewOffset });
+      ts.scrollToPosition(this.viewOffset, false);
+      this.comfortAt = { w, sp };
+    },
+
     showFresh(bars) {
       // At once, before and after the new data: the old timeframe's scroll would otherwise land on the
       // first bars and start a fetch of older ones that keeps it there.
@@ -6515,6 +6538,8 @@
         this.viewKey = viewKey;
         this.viewOffset = this.comfortOffset();
         ts.applyOptions({ barSpacing: this.comfortSpacing(), rightOffset: this.viewOffset });
+        this.comfortAt = { w: $("chart").clientWidth, sp: this.comfortSpacing() };
+        this.watchComfort();
       }
       const offset = this.viewOffset ?? 8;
       this.chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.1, bottom: 0.1 } });
@@ -7449,6 +7474,26 @@
       this.syncLines();
     },
 
+    /** BUY / SELL at the chart's top right, by the price scale (the "Ngày mới →" countdown just under it);
+     *  at the top left while a news line (coming, or out in the last 15 minutes) runs under it there. */
+    placeTicket(paneW) {
+      const t = $("ticket");
+      if (!t || !this.chart) return;
+      if (t.hidden) { this.chipY = 0; return; }
+      const psw = Math.round(this.chart.priceScale("right").width());
+      const psw2 = this.chart2 && this.pair() ? Math.round(this.chart2.priceScale("right").width()) : 0;
+      const left = paneW - t.offsetWidth - 8;
+      const busy = (this.newsXs || []).some((x) => x > left - 12 && x < paneW);
+      this.chipY = busy ? 0 : t.offsetTop + t.offsetHeight + 6;
+      this.chipX = left - 4;
+      const key = `${psw}|${psw2}|${busy}`;
+      if (key === this.ticketKey) return;
+      this.ticketKey = key;
+      t.style.setProperty("--psw", psw + "px");
+      t.classList.toggle("at-left", busy);
+      if (psw2) $("ticket2").style.setProperty("--psw", psw2 + "px");
+    },
+
     updateTouchAction() {
       const d = this.drawings;
       const busy = (this.owner && (this.selected || this.draft)) || (d && (d.tool || d.pending || d.selected)) || this.replayPicking;
@@ -7460,6 +7505,7 @@
       ts.resetTimeScale();
       this.viewOffset = this.comfortOffset();
       ts.applyOptions({ barSpacing: this.comfortSpacing(), rightOffset: this.viewOffset });
+      this.comfortAt = { w: $("chart").clientWidth, sp: this.comfortSpacing() };
       // The candles in the middle of the chart, a little room above and below.
       this.chart.priceScale("right").applyOptions({ autoScale: true, scaleMargins: { top: 0.1, bottom: 0.1 } });
       ts.scrollToRealTime();
@@ -7673,7 +7719,7 @@
         const pos = cur.tool === "longPosition" || cur.tool === "shortPosition";
         bar.hidden = false;
         // Tool · colour ▾ · width ▾ · style ▾ | templates · settings · lock | delete · close
-        bar.innerHTML = `<span class="db-grip" title="Kéo để di chuyển · bấm đúp để về giữa">⋮⋮</span><span class="db-tool" title="${esc(D.tools[cur.tool].name)}">${TOOL_ICON[cur.tool] || ""}</span><span class="db-sep"></span>
+        bar.innerHTML = `<span class="db-grip" title="Kéo để di chuyển · bấm đúp để về giữa">⋮⋮</span><span class="db-tool" style="--dc:${esc(String(cur.color || "#f2c14e").slice(0, 7))}" title="${esc(D.tools[cur.tool].name)}">${TOOL_ICON[cur.tool] || ""}</span><span class="db-name"><small>Đang chọn</small>${esc(D.tools[cur.tool].name)}</span><span class="db-sep"></span>
           <button type="button" data-p="color" class="db-pick" title="Màu"><span class="db-dot" style="background:${esc(cur.color)}"></span>${BAR_ICON.chev}</button>
           <button type="button" data-p="width" class="db-pick" title="Độ dày">${linePreview(cur.width, "solid")}<span class="db-px">${cur.width}</span>${BAR_ICON.chev}</button>
           <button type="button" data-p="style" class="db-pick" title="Kiểu nét">${linePreview(1.5, cur.style)}${BAR_ICON.chev}</button>
@@ -7687,7 +7733,8 @@
           <span class="db-sep"></span>
           <button type="button" data-a="del" class="danger" title="Xoá">${BAR_ICON.del}</button>
           <button type="button" data-a="x" class="muted" title="Bỏ chọn">${BAR_ICON.close}</button>`;
-      } else { bar.hidden = true; return; }
+      } else { bar.hidden = true; bar.classList.remove("sel"); return; }
+      bar.classList.toggle("sel", !d.tool && !!d.current);
       bar.querySelectorAll("[data-p]").forEach((b) => (b.onclick = () => this.drawPickMenu(b, b.dataset.p)));
       this.placeDrawBar();
       bar.querySelectorAll("[data-a]").forEach((b) => {
@@ -10794,6 +10841,7 @@
     /** Red and orange USD news on the chart: a dashed line at the release time (ahead of the last bar for
      *  the ones to come) with a flag at the bottom: the time and a short name. */
     drawNews(g, width, height) {
+      this.newsXs = [];
       if (!showInd.news || !this.news || this.replay) return;
       const bars = this.viewBars(), sec = TF_SECONDS[this.interval] || 60;
       if (!bars.length) return;
@@ -10820,6 +10868,7 @@
           this.newsDots.push({ x: xx, y, e });
           return;
         }
+        this.newsXs.push(xx);
         g.strokeStyle = rgba(color, e.time > nowS ? 0.75 : 0.45); g.lineWidth = 1; g.setLineDash([3, 3]);
         g.beginPath(); g.moveTo(xx, 0); g.lineTo(xx, height); g.stroke();
         g.setLineDash([]);
@@ -11060,6 +11109,8 @@
               draw: (target) => target.useMediaCoordinateSpace(({ context, mediaSize }) => withPop(context, () => {
                 const ts = term.chart.timeScale();
                 const X = (i) => ts.logicalToCoordinate(i), Y = (v) => term.series.priceToCoordinate(v);
+                term.placeTicket(mediaSize.width);
+                if (term.ict) { term.ict.chipY = term.chipY; term.ict.chipX = term.chipX; }
                 if (term.ict) window.ICT.draw(context, term.ict, term.ictCfg, X, Y, mediaSize.width, mediaSize.height);
                 if (term.models && window.MODELS) window.MODELS.draw(context, term.models, term.modelCfg, X, Y, mediaSize.width, mediaSize.height, (v) => fmt(v, term.digits));
                 const W = mediaSize.width, H = mediaSize.height, F = (v) => fmt(v, term.digits);
@@ -11474,7 +11525,7 @@
         autoSize: true,
         kineticScroll: { mouse: true, touch: true },
         layout: { background: { color: "#050506" }, textColor: "#8b95a7", fontFamily: "-apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif" },
-        rightPriceScale: { borderColor: "#1e1e23" },
+        rightPriceScale: { borderColor: "#1e1e23", scaleMargins: { top: 0.1, bottom: 0.1 } },
         timeScale: { borderColor: "#1e1e23", timeVisible: true, secondsVisible: isSecTF(this.interval), rightOffset: 8 },
         localization: { timeFormatter: (t) => this.timeLabel(t) },
         crosshair: { mode: 0 },
@@ -11636,7 +11687,7 @@
         menu.querySelectorAll("button").forEach((b) => (b.onclick = () => {
           this.closeMenu();
           const k = b.dataset.k;
-          if (k === "reset") { const ts = this.chart2.timeScale(); ts.resetTimeScale(); ts.applyOptions({ barSpacing: this.comfortSpacing($("chart2")), rightOffset: this.comfortOffset($("chart2")) }); this.chart2.priceScale("right").applyOptions({ autoScale: true, scaleMargins: { top: 0.12, bottom: 0.12 } }); ts.scrollToRealTime(); }
+          if (k === "reset") { const ts = this.chart2.timeScale(); ts.resetTimeScale(); ts.applyOptions({ barSpacing: this.comfortSpacing($("chart2")), rightOffset: this.comfortOffset($("chart2")) }); this.chart2.priceScale("right").applyOptions({ autoScale: true, scaleMargins: { top: 0.1, bottom: 0.1 } }); ts.scrollToRealTime(); }
           if (k === "tools") this.drawSheet();
           if (k === "drawSettings") this.drawingSettings(this.drawings2.current);
           if (k === "drawDel" && this.drawings2.current) this.drawings2.remove(this.drawings2.current.id);
