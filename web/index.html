@@ -151,9 +151,9 @@
               <button class="sym-btn" id="chartSymbol" type="button">XAUUSD</button>
               <span class="muted small" id="chartSource"></span>
               <div class="sym-tabs" id="symTabs" hidden></div>
-              <div class="tf" id="tfButtons"></div>
             </div>
             <div class="chart-tools">
+              <div class="tf" id="tfButtons"></div>
               <button class="icon-btn plain type-btn" id="typeBtn" type="button" title="Kiểu biểu đồ"></button>
               <button class="icon-btn" id="indBtn" type="button" title="Chỉ báo"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 19.5h17"/><path d="M4.5 15.5c2.6-6 4.6-7.6 7.2-4.2 2.4 3.1 4.4 2.2 7.8-5.3"/><circle cx="19.5" cy="5.5" r="1.3" fill="currentColor" stroke="none"/></svg></button>
               <button class="icon-btn plain" id="drawBtn" type="button" title="Hiện/ẩn thanh công cụ vẽ"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.5l1-4.2L15.8 5a2 2 0 0 1 2.9 0l.3.3a2 2 0 0 1 0 2.9L8.7 18.5z"/><path d="M14 6.8l3.2 3.2"/></svg></button>
@@ -166,32 +166,32 @@
               <button class="icon-btn plain" id="styleBtn" type="button" title="Cài đặt biểu đồ (màu, sáng/tối)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button>
               <button class="icon-btn plain" id="fullBtn" type="button" title="Toàn màn hình (F, thoát: Esc)">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path class="fs-in" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="fs-out" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
+              <div class="quick-trade" id="ticket" hidden>
+                <div class="prop-chip" id="propChip" hidden></div>
+                <div class="prop-chip" id="dayChip" hidden></div>
+                <div class="qt-row">
+                <button class="qt sell" id="sellBtn" type="button"><svg class="qt-c" viewBox="0 0 14 26" aria-hidden="true"><path d="M7 1v24" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><rect x="2" y="9" width="10" height="12" rx="2" fill="currentColor"/></svg><span class="qt-t"><b id="bidText">—</b><span>BÁN</span></span></button>
+                <div class="qt-mid">
+                  <span class="spread" id="spread" title="Spread (điểm)"></span>
+                  <div class="qt-lot">
+                    <button type="button" data-step="-1" aria-label="Giảm lot">−</button>
+                    <input id="lotInput" inputmode="decimal" value="0.01" title="Khối lượng (lot)">
+                    <button type="button" class="lot-pick" id="lotPick" title="Chọn nhanh khối lượng (tối đa 200 lot)">▾</button>
+                    <button type="button" data-step="1" aria-label="Tăng lot">+</button>
+                  </div>
+                </div>
+                <button class="qt buy" id="buyBtn" type="button"><span class="qt-t"><b id="askText">—</b><span>MUA</span></span><svg class="qt-c" viewBox="0 0 14 26" aria-hidden="true"><path d="M7 1v24" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><rect x="2" y="5" width="10" height="12" rx="2" fill="currentColor"/></svg></button>
+                </div>
+                <button class="qt-pend" id="pendingToggle" type="button" title="Lệnh chờ: kéo đường tím tới giá muốn đặt (dưới giá = MUA, trên giá = BÁN)">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+                  <span id="pendingLabel">Lệnh chờ</span>
+                </button>
+              </div>
             </div>
           </div>
           <div class="chart-sub">
             <div class="flow" id="flowBox" hidden></div>
             <div class="sub-right">
-                <div class="quick-trade" id="ticket" hidden>
-                  <div class="prop-chip" id="propChip" hidden></div>
-                  <div class="prop-chip" id="dayChip" hidden></div>
-                  <div class="qt-row">
-                  <button class="qt sell" id="sellBtn" type="button"><svg class="qt-c" viewBox="0 0 14 26" aria-hidden="true"><path d="M7 1v24" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><rect x="2" y="9" width="10" height="12" rx="2" fill="currentColor"/></svg><span class="qt-t"><b id="bidText">—</b><span>BÁN</span></span></button>
-                  <div class="qt-mid">
-                    <span class="spread" id="spread" title="Spread (điểm)"></span>
-                    <div class="qt-lot">
-                      <button type="button" data-step="-1" aria-label="Giảm lot">−</button>
-                      <input id="lotInput" inputmode="decimal" value="0.01" title="Khối lượng (lot)">
-                      <button type="button" class="lot-pick" id="lotPick" title="Chọn nhanh khối lượng (tối đa 200 lot)">▾</button>
-                      <button type="button" data-step="1" aria-label="Tăng lot">+</button>
-                    </div>
-                  </div>
-                  <button class="qt buy" id="buyBtn" type="button"><span class="qt-t"><b id="askText">—</b><span>MUA</span></span><svg class="qt-c" viewBox="0 0 14 26" aria-hidden="true"><path d="M7 1v24" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><rect x="2" y="5" width="10" height="12" rx="2" fill="currentColor"/></svg></button>
-                  </div>
-                  <button class="qt-pend" id="pendingToggle" type="button" title="Lệnh chờ: kéo đường tím tới giá muốn đặt (dưới giá = MUA, trên giá = BÁN)">
-                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
-                    <span id="pendingLabel">Lệnh chờ</span>
-                  </button>
-                </div>
               <div class="news-strip" id="newsStrip" hidden></div>
             </div>
           </div>

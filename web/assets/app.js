@@ -6106,6 +6106,16 @@
       $("redoBtn").onclick = () => this.redoDrawing();
       $("drawBtn").onclick = () => this.toggleRail();
       $("styleBtn").onclick = () => this.chartStyleSheet();
+      // BUY / SELL lights up while used: a tap keeps it bright a few seconds (phones have no hover).
+      if (!this.ticketLit) {
+        this.ticketLit = true;
+        const tk = $("ticket");
+        tk.addEventListener("pointerdown", () => {
+          tk.classList.add("live");
+          clearTimeout(this.ticketLiveT);
+          this.ticketLiveT = setTimeout(() => tk.classList.remove("live"), 5000);
+        });
+      }
       // Claude: a round gold button at the page's bottom right (over the chart tab only).
       if ($("aiBtn").parentElement !== document.body) { document.body.appendChild($("aiBtn")); $("aiBtn").classList.add("ai-fab"); }
       $("aiBtn").hidden = !this.owner;
