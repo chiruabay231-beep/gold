@@ -19,7 +19,7 @@
     return {
       swingLen: 5, tolAtr: 0.3, strong: 5, medium: 3, showMedium: true, showTaken: 3, range: 1.5,
       equal: true, htf: true, days: true, weeks: true, sessions: true, volume: true, age: true, round: true,
-      labels: true, panel: true, bsl: "#f23645", ssl: "#089981",
+      labels: true, panel: false, bsl: "#f23645", ssl: "#089981",
     };
   }
   function merge(saved) {

@@ -19,7 +19,7 @@
       // Only the retest of a real breakout held up in the backtest (gold, April to November 2026); the others
       // are there to be turned on and checked against the record on the chart.
       signals: true, sigTrend: false, sigFake: false, sigRetest: true, sigZone: false, sigSweep: false,
-      maxSlPips: 50, minSlPips: 10, spread: 0.3, tpWith: 3, tpAgainst: 1, tpNeutral: 2, signalCount: 6, panel: true,
+      maxSlPips: 50, minSlPips: 10, spread: 0.3, tpWith: 3, tpAgainst: 1, tpNeutral: 2, signalCount: 6, panel: false,
       bull: "#089981", bear: "#f23645", level: "#2962ff", zoneBuy: "#089981", zoneSell: "#f23645", trendColor: "#ff9800",
     };
   }

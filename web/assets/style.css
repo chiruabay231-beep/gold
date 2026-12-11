@@ -1439,3 +1439,54 @@ html[data-theme="light"] .fav-bar button.on { color: #9a6a00; background: rgba(2
   .ai-panel { position: fixed; left: 0; right: 0; bottom: 0; width: auto; height: 74vh; z-index: 60; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .55); }
   .ai-btn { font-size: 12px; }
 }
+
+/* ===================== Luxe pass (12/2026): one icon style, quiet surfaces, gold only where it matters ===================== */
+:root { --gold-grad: linear-gradient(180deg, #f8dc8b 0%, #e9bb4f 55%, #c9932b 100%); --gold-glow: 0 0 0 1px rgba(242, 193, 78, .35), 0 4px 14px rgba(242, 193, 78, .18); }
+
+/* top tabs: icon + word, the open one in brushed gold */
+.tabs button { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; letter-spacing: .01em; transition: color .15s, background .15s; }
+.tabs button svg { opacity: .8; flex: none; }
+.tabs button.on { background: var(--gold-grad); border-color: transparent; color: #1a1205; box-shadow: var(--gold-glow); }
+.tabs button.on svg { opacity: 1; }
+.theme-btn { display: inline-flex; align-items: center; justify-content: center; color: var(--muted); background: var(--glass); transition: color .15s, border-color .15s; }
+.theme-btn:hover { color: var(--gold); border-color: var(--gold2); }
+
+/* the chart's toolbar: square buttons of one size, a thin line, gold on hover / when on */
+.chart-tools { gap: 5px; }
+.chart-tools .icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; min-width: 32px; padding: 0 7px;
+  border-radius: 9px; border: 1px solid var(--line); background: var(--glass); color: var(--muted); font-style: normal;
+  transition: color .15s, border-color .15s, background .15s; }
+.chart-tools .icon-btn:hover:not(:disabled) { color: var(--gold); border-color: var(--gold2); }
+.chart-tools .icon-btn.on { color: var(--gold); border-color: var(--gold2); background: rgba(242, 193, 78, .08); }
+.chart-tools .icon-btn:disabled { opacity: .35; cursor: default; }
+.chart-tools .icon-btn svg { flex: none; }
+.chart-tools .replay-btn span { font-weight: 600; }
+/* Claude: the one button with a gold edge */
+.chart-tools .ai-btn { color: var(--gold); border-color: rgba(242, 193, 78, .45); background: linear-gradient(180deg, rgba(242, 193, 78, .12), rgba(242, 193, 78, .03)); padding: 0 10px; }
+.chart-tools .ai-btn span { font: 700 12.5px/1 var(--font); letter-spacing: .02em; }
+.chart-tools .ai-btn.on { background: var(--gold-grad); color: #1a1205; border-color: transparent; box-shadow: var(--gold-glow); }
+
+/* timeframes: one quiet strip, the chosen one in gold */
+.chart-tools .tf { background: var(--glass); border: 1px solid var(--line); border-radius: 10px; padding: 2px; gap: 1px; align-items: center; }
+.chart-tools .tf button, .chart-tools .tf .tf-more { border: 0; border-radius: 8px; height: 26px; padding: 0 9px; background: transparent; color: var(--muted); }
+.chart-tools .tf button:hover { color: var(--text); background: var(--hover); }
+.chart-tools .tf button.on, .chart-tools .tf .tf-more.on { background: var(--gold-grad); color: #1a1205; box-shadow: 0 2px 8px rgba(242, 193, 78, .25); }
+.chart-tools .tf button.sec-end { margin-right: 4px; }
+.chart-tools .tf .tf-more { -webkit-appearance: none; appearance: none; text-align: center; padding: 0 9px; }
+
+/* the chart's frame */
+.chart-panel { background: linear-gradient(180deg, var(--card), var(--bg)); }
+.chart-title .sym-btn { font-size: 17px; letter-spacing: .02em; }
+.chart-note { font-size: 11px; opacity: .7; text-align: center; margin: 4px 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tool-rail button { transition: color .15s, background .15s; }
+.tool-rail button.on { color: var(--gold); }
+
+@media (max-width: 600px) {
+  /* phones: the toolbar scrolls sideways instead of being cut off; Claude keeps only its star */
+  .chart-tools { flex-wrap: wrap; gap: 4px; }
+  /* the timeframes on a line of their own (squeezed to nothing beside the buttons before), scrolling sideways */
+  .chart-tools .tf { flex: 1 1 100%; overflow-x: auto; }
+  .chart-tools .icon-btn { height: 33px; min-width: 32px; padding: 0 4px; }
+  .chart-tools .ai-btn span { display: none; }
+  .tabs button { padding: 7px 12px; gap: 6px; }
+}

@@ -2060,13 +2060,29 @@
       return st;
     } catch { return defaultChartStyle(); }
   }
+  /** The app's icons: one line weight, round ends (the tabs, the full-screen rail, the theme button). */
+  const uiIcon = (d, size = 18) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const UI_ICON = {
+    chart: '<path d="M7 4v3M7 16v4M17 6v3M17 15v4"/><rect x="4.5" y="7" width="5" height="9" rx="1.2"/><rect x="14.5" y="9" width="5" height="6" rx="1.2"/>',
+    trade: '<rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+    signals: '<path d="M4 18 9 12l4 3 7-9"/><path d="M15 6h5v5"/>',
+    history: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4 4.5v3.5h3.5"/><path d="M12 8.5V12l2.8 1.8"/>',
+    news: '<path d="M5 5h11v14H6a1 1 0 0 1-1-1z"/><path d="M16 9h3v9a1 1 0 0 1-1 1h-2M8 9h5M8 13h5M8 16h3"/>',
+    autobot: '<rect x="5" y="8" width="14" height="11" rx="2.5"/><path d="M12 4v4M9.5 13h.01M14.5 13h.01M9.5 16h5"/>',
+    copy: '<rect x="8" y="8" width="11" height="11" rx="2.5"/><path d="M5 15V6a1 1 0 0 1 1-1h9"/>',
+    members: '<circle cx="9" cy="9" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 7a3 3 0 0 1 0 6M17.5 14.5A5 5 0 0 1 20.5 19"/>',
+    bot: '<rect x="4" y="5" width="16" height="6" rx="1.8"/><rect x="4" y="13" width="16" height="6" rx="1.8"/><path d="M8 8h.01M8 16h.01"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+    moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  };
+
   function applyTheme(theme) {
     const dark = theme === "auto" ? !(window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches) : theme !== "light";
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = dark ? "#0b0f17" : "#f5f6f8";
     const b = $("themeBtn");
-    if (b) b.textContent = dark ? "☀︎" : "☾";
+    if (b) b.innerHTML = uiIcon(dark ? UI_ICON.sun : UI_ICON.moon);
   }
   applyTheme(loadChartStyle().theme);
 
@@ -2340,7 +2356,7 @@
     renderTabs() {
       const list = this.tabList();
       if (!list.some(([k]) => k === this.tab)) this.tab = "chart";
-      $("tabs").innerHTML = list.map(([k, name]) => `<button type="button" data-tab="${k}" class="${k === this.tab ? "on" : ""}">${name}</button>`).join("");
+      $("tabs").innerHTML = list.map(([k, name]) => `<button type="button" data-tab="${k}" class="${k === this.tab ? "on" : ""}">${uiIcon(UI_ICON[k] || UI_ICON.trade, 16)}<span>${name}</span></button>`).join("");
       $("tabs").querySelectorAll("button").forEach((b) => (b.onclick = () => this.setTab(b.dataset.tab)));
       document.querySelectorAll("#dashView .tab").forEach((el) => {
         el.hidden = el.dataset.tab !== this.tab && el.dataset.tab !== this.sideTab;
@@ -2372,8 +2388,8 @@
       $("ticket").hidden = !this.owner;
       $("chartSymbol").disabled = !this.owner;
       // Not investment advice: the same note for everyone, under every chart.
-      $("chartNote").textContent = "Biểu đồ, chỉ báo, tín hiệu và bot chỉ để tham khảo, không phải lời khuyên đầu tư. Giao dịch vàng, ngoại hối, tiền số có đòn bẩy rủi ro cao và có thể mất toàn bộ vốn; bạn tự chịu trách nhiệm với quyết định của mình.";
-      $("chartNote").title = $("chartNote").textContent;
+      $("chartNote").textContent = "Chỉ để tham khảo, không phải lời khuyên đầu tư · giao dịch có đòn bẩy rủi ro cao";
+      $("chartNote").title = "Biểu đồ, chỉ báo, tín hiệu và bot chỉ để tham khảo, không phải lời khuyên đầu tư. Giao dịch vàng, ngoại hối, tiền số có đòn bẩy rủi ro cao và có thể mất toàn bộ vốn; bạn tự chịu trách nhiệm với quyết định của mình.";
       if (!this.owner) {
         try { await this.refreshMe(); } catch (e) { if (this.handleAuth(e)) return; }
       }
@@ -5912,6 +5928,15 @@
         this.macroCfg = loadCfg(window.MACRO, "aurum.macrocfg");
         this.liqCfg = window.LIQ ? (() => { try { return window.LIQ.merge(JSON.parse(store.get("aurum.liqcfg") || "null")); } catch { return window.LIQ.defaults(); } })() : null;
         this.planCfg = window.PLAN ? (() => { try { return window.PLAN.merge(JSON.parse(store.get("aurum.plancfg") || "null")); } catch { return window.PLAN.defaults(); } })() : null;
+        // Once (12/2026, asked for): the money-flow lines, the liquidity / plan boxes on the chart and the
+        // mascots / crew off, for a calmer chart. Each can be turned on again in its settings.
+        if (!store.get("aurum.clean1")) {
+          store.set("aurum.clean1", "1");
+          if (this.liqCfg) { this.liqCfg.panel = false; store.set("aurum.liqcfg", JSON.stringify(this.liqCfg)); }
+          if (this.planCfg) { this.planCfg.panel = false; store.set("aurum.plancfg", JSON.stringify(this.planCfg)); }
+          showInd.flow = false; store.set("aurum.ind", JSON.stringify(showInd));
+          store.set("aurum.mascotsOff", "1"); store.set("aurum.crewOff", "1");
+        }
         this.modelCfg = window.MODELS ? (() => { try { return window.MODELS.merge(JSON.parse(store.get("aurum.modelcfg") || "null")); } catch { return window.MODELS.defaults(); } })() : null;
         // Off unless turned on (TradingView's default): points go where the mouse / finger is, not onto the candle.
         this.magnet = store.get("aurum.magnet") === "1";
@@ -10651,21 +10676,11 @@
     renderSideRail() {
       const rail = $("sideRail");
       if (!rail) return;
-      const icon = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
-      const ICONS = {
-        trade: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>',
-        signals: '<path d="M4 18 9 12l4 3 7-9"/><path d="M15 6h5v5"/>',
-        history: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
-        news: '<path d="M5 5h11v14H6a1 1 0 0 1-1-1z"/><path d="M16 9h3v9a1 1 0 0 1-1 1h-2M8 9h5M8 13h5M8 16h3"/>',
-        autobot: '<rect x="5" y="8" width="14" height="11" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01M9 16h6"/>',
-        copy: '<rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15V6a1 1 0 0 1 1-1h9"/>',
-        members: '<circle cx="9" cy="9" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 7a3 3 0 0 1 0 6M17.5 14.5A5 5 0 0 1 20.5 19"/>',
-        bot: '<rect x="4" y="5" width="16" height="6" rx="1.5"/><rect x="4" y="13" width="16" height="6" rx="1.5"/><path d="M8 8h.01M8 16h.01"/>',
-      };
+      const icon = (d) => uiIcon(d, 20), ICONS = UI_ICON;
       const items = this.tabList().filter(([k]) => k !== "chart");
       rail.innerHTML = items.map(([k, name]) => `<button type="button" data-side="${k}" class="${this.sideTab === k ? "on" : ""}" title="${esc(name)}">${icon(ICONS[k] || ICONS.trade)}</button>`).join("")
         + `<span class="grow"></span><span class="sep"></span>`
-        + `<button type="button" data-side-act="theme" title="Sáng / tối">${icon('<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>')}</button>`
+        + `<button type="button" data-side-act="theme" title="Sáng / tối">${icon(UI_ICON.moon)}</button>`
         + `<button type="button" data-side-act="exit" title="Thoát toàn màn hình (Esc)">${icon('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>')}</button>`;
       rail.querySelectorAll("[data-side]").forEach((b) => (b.onclick = () => this.openSide(b.dataset.side)));
       rail.querySelector('[data-side-act="theme"]').onclick = () => $("themeBtn").click();
