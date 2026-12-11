@@ -1588,3 +1588,51 @@ body.chart-full .ai-btn.ai-fab { right: 62px; bottom: 56px; }
   .ai-btn.ai-fab span { display: none; }
   body.chart-full .ai-btn.ai-fab { right: 14px; bottom: 62px; }
 }
+
+/* ============ Timeframes at the left, by the symbol: the favourites, then ▾ for all of them ============ */
+.chart-title .tf { flex: none; margin-left: 10px; display: flex; align-items: center; gap: 1px; padding: 2px; border-radius: 10px; background: var(--glass); border: 1px solid var(--line); overflow-x: auto; max-width: 100%; }
+.chart-title .tf button { border: 0; border-radius: 8px; height: 26px; padding: 0 9px; background: transparent; color: var(--muted); font: 600 12px/1 var(--font); }
+.chart-title .tf button:hover { color: var(--text); background: var(--hover); }
+.chart-title .tf button.on { background: var(--gold-grad); color: #1a1205; box-shadow: 0 2px 8px rgba(242, 193, 78, .25); }
+.chart-title .tf button.extra:not(.on) { box-shadow: inset 0 0 0 1px rgba(242, 193, 78, .4); }
+.chart-title .tf .tf-open { display: grid; place-items: center; width: 26px; padding: 0; margin-left: 2px; color: var(--text2); border-left: 1px solid var(--line); border-radius: 0 8px 8px 0; }
+.tf-menu { position: fixed; z-index: 80; width: 250px; overflow-y: auto; padding: 6px; border-radius: 14px;
+  background: linear-gradient(180deg, rgba(30, 30, 36, .98), rgba(12, 12, 16, .98)); border: 1px solid rgba(242, 193, 78, .22);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .06); scrollbar-width: thin; }
+.tfm-head { display: flex; align-items: baseline; justify-content: space-between; padding: 6px 8px 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.tfm-head b { font: 700 13px/1 var(--font); color: var(--text); }
+.tfm-head span { font: 600 10.5px/1 var(--font); color: var(--gold); }
+.tfm-g { padding: 8px 8px 4px; font: 700 9.5px/1 var(--font); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.tfm-row { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 4px 0 8px; border-radius: 9px; cursor: pointer; color: var(--text2); }
+.tfm-row:hover { background: var(--hover); color: var(--text); }
+.tfm-row.on { background: rgba(242, 193, 78, .12); color: var(--gold); }
+.tfm-k { width: 34px; font: 700 12.5px/1 var(--font); font-variant-numeric: tabular-nums; }
+.tfm-n { flex: 1; font: 500 12.5px/1 var(--font); }
+.tfm-star { width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: rgba(200, 208, 224, .3); font-size: 15px; cursor: pointer; }
+.tfm-star:hover { background: rgba(242, 193, 78, .12); color: rgba(242, 193, 78, .7); }
+.tfm-star.on { color: var(--gold); text-shadow: 0 0 10px rgba(242, 193, 78, .5); }
+html[data-theme="light"] .tf-menu { background: linear-gradient(180deg, #fff, #f4f6fa); border-color: rgba(176, 132, 30, .3); box-shadow: 0 16px 40px rgba(20, 30, 50, .18); }
+html[data-theme="light"] .tfm-star { color: rgba(60, 70, 90, .25); }
+@media (max-width: 600px) {
+  .chart-title .tf { order: 6; flex: 1 1 100%; margin-left: 0; }
+}
+
+/* ============ Quick trade, smaller ============ */
+#ticket.quick-trade { gap: 6px; padding: 4px; border-radius: 13px; }
+#ticket .qt-row { gap: 5px; }
+.quick-trade .qt { min-width: 104px; height: 36px; padding: 0 11px; gap: 7px; border-radius: 10px; }
+.quick-trade .qt b { font-size: 14px; }
+.quick-trade .qt .qt-t { gap: 2px; }
+.quick-trade .qt .qt-t > span { font-size: 8.5px; letter-spacing: .18em; }
+.quick-trade .qt .qt-c { width: 9px; height: 19px; }
+#ticket .qt-mid { gap: 2px; }
+#ticket .qt-mid .spread { font-size: 9px; }
+#ticket .qt-lot { height: 26px; border-radius: 8px; }
+#ticket .qt-lot input { width: 44px; font-size: 13px; }
+#ticket .qt-lot button { width: 20px; height: 20px; font-size: 14px; }
+#ticket .qt-pend { height: 36px; padding: 0 11px; gap: 6px; border-radius: 10px; font-size: 12px; }
+@media (max-width: 600px) {
+  #ticket .qt { height: 36px; padding: 0 7px; }
+  #ticket .qt b { font-size: 13px; }
+  #ticket .qt-pend { height: 36px; padding: 0 9px; }
+}

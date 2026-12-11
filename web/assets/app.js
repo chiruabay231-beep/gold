@@ -278,8 +278,6 @@
   const TFS = ["5s", "10s", "15s", "30s", "1m", "2m", "3m", "4m", "5m", "6m", "10m", "12m", "15m", "20m", "30m", "1h", "4h", "1d"];
   const TF_SECONDS = { "5s": 5, "10s": 10, "15s": 15, "30s": 30, "1m": 60, "2m": 120, "3m": 180, "4m": 240, "5m": 300, "6m": 360,
     "10m": 600, "12m": 720, "15m": 900, "20m": 1200, "30m": 1800, "1h": 3600, "4h": 14400, "1d": 86400 };
-  // MT5's other minute charts: in a short list after 1m, so the row stays as it was.
-  const TF_MORE = ["2m", "3m", "4m", "6m", "10m", "12m", "20m"];
   const isSecTF = (tf) => TF_SECONDS[tf] < 60;
   /** Binance has 1m, 3m, 5m… but not 2m, 4m, 6m, 10m, 12m or 20m: those are merged from its shorter klines. */
   const BINANCE_KLINE = { "2m": ["1m", 2], "4m": ["1m", 4], "6m": ["3m", 2], "10m": ["5m", 2], "12m": ["3m", 4], "20m": ["5m", 4] };
@@ -5966,17 +5964,7 @@
         this.chartStyle = loadChartStyle();
         this.applyChartStyle();
         this.layout = LAYOUTS.includes(store.get("aurum.layout")) ? store.get("aurum.layout") : "1";
-        $("tfButtons").innerHTML = TFS.filter((i) => !TF_MORE.includes(i)).map((i) => `<button type="button" data-tf="${i}"${i === "30s" ? ' class="sec-end" title="Nến giây lấy từ Binance"' : isSecTF(i) ? ' title="Nến giây lấy từ Binance"' : ""}>${i}</button>`
-          + (i === "1m" ? `<select class="tf-more" id="tfMore" title="Khung phút khác của MT5"><option value="">M+</option>${TF_MORE.map((m) => `<option value="${m}">${m}</option>`).join("")}</select>` : "")).join("");
-        $("tfButtons").querySelectorAll("button").forEach((b) => (b.onclick = () => {
-          // Replay goes back days or months: second bars (Binance, the last hours only) cannot follow it there.
-          if (this.replay && isSecTF(b.dataset.tf)) { toast("Replay dùng khung từ 1m trở lên (nến giây chỉ có vài giờ gần nhất)", true); return; }
-          this.interval = b.dataset.tf; store.set("aurum.tf", this.interval); this.loadCandles();
-        }));
-        $("tfMore").onchange = (e) => {
-          if (!e.target.value) return;
-          this.interval = e.target.value; store.set("aurum.tf", this.interval); this.loadCandles();
-        };
+        this.renderTfStrip();
         this.chart.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (r && r.from < 30 && !(performance.now() < this.olderHold)) this.loadOlder(); });
         this.chart.subscribeCrosshairMove((param) => this.crossFrom(this.chart, param));
         this.bindDrag();
@@ -5984,6 +5972,90 @@
       }
       this.applySeriesFormat();
       this.loadCandles();
+    },
+
+    /* ----- timeframes: the favourite ones on the strip at the left, every one in the ▾ list (★ to keep) ----- */
+
+    tfFavs() {
+      try {
+        const v = JSON.parse(store.get("aurum.tfFav") || "null");
+        if (Array.isArray(v)) { const ok = v.filter((t) => TFS.includes(t)); if (ok.length) return ok; }
+      } catch { /* the default */ }
+      return ["15s", "1m", "5m", "15m", "30m", "1h", "4h", "1d"];
+    },
+
+    pickTf(tf) {
+      // Replay goes back days or months: second bars (Binance, the last hours only) cannot follow it there.
+      if (this.replay && isSecTF(tf)) { toast("Replay dùng khung từ 1m trở lên (nến giây chỉ có vài giờ gần nhất)", true); return; }
+      if (tf === this.interval) return;
+      this.interval = tf; store.set("aurum.tf", tf); this.loadCandles();
+    },
+
+    /** The strip: the favourites in order (and the one in use, when it is not one of them), then ▾. */
+    renderTfStrip() {
+      const box = $("tfButtons");
+      if (!box) return;
+      const fav = this.tfFavs();
+      box.innerHTML = TFS.filter((t) => fav.includes(t) || t === this.interval).map((t) =>
+        `<button type="button" data-tf="${t}" class="${t === this.interval ? "on" : ""}${fav.includes(t) ? "" : " extra"}"${isSecTF(t) ? ' title="Nến giây"' : ""}>${t}</button>`).join("")
+        + `<button type="button" class="tf-open" id="tfOpen" title="Mọi khung thời gian · bấm ★ để thêm / bớt khung yêu thích"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>`;
+      box.querySelectorAll("button[data-tf]").forEach((b) => (b.onclick = () => this.pickTf(b.dataset.tf)));
+      $("tfOpen").onclick = (e) => { e.stopPropagation(); this.tfMenu(); };
+      if ($("tfMenu")) this.drawTfMenu();
+    },
+
+    tfName(t) {
+      const n = parseInt(t, 10), u = t.replace(/\d+/, "");
+      return `${n} ${{ s: "giây", m: "phút", h: "giờ", d: "ngày" }[u] || u}`;
+    },
+
+    /** Every timeframe by kind: a tap picks it, ★ puts it on the strip (or takes it off). */
+    tfMenu() {
+      if ($("tfMenu")) { this.closeTfMenu(); return; }
+      const m = document.createElement("div");
+      m.id = "tfMenu"; m.className = "tf-menu";
+      document.body.appendChild(m);
+      this.drawTfMenu();
+      const r = $("tfOpen").getBoundingClientRect();
+      const w = m.offsetWidth || 250;
+      m.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left - 8)) + "px";
+      m.style.top = r.bottom + 8 + "px";
+      m.style.maxHeight = Math.max(200, window.innerHeight - r.bottom - 20) + "px";
+      this.tfMenuOff = (e) => {
+        if (e.type === "keydown" ? e.key === "Escape" : !e.target.closest("#tfMenu, #tfOpen")) this.closeTfMenu();
+      };
+      setTimeout(() => { document.addEventListener("pointerdown", this.tfMenuOff, true); document.addEventListener("keydown", this.tfMenuOff); }, 0);
+    },
+
+    closeTfMenu() {
+      const m = $("tfMenu");
+      if (m) m.remove();
+      if (this.tfMenuOff) { document.removeEventListener("pointerdown", this.tfMenuOff, true); document.removeEventListener("keydown", this.tfMenuOff); this.tfMenuOff = null; }
+    },
+
+    drawTfMenu() {
+      const m = $("tfMenu");
+      if (!m) return;
+      const fav = this.tfFavs();
+      const groups = [["Giây", TFS.filter((t) => TF_SECONDS[t] < 60)], ["Phút", TFS.filter((t) => TF_SECONDS[t] >= 60 && TF_SECONDS[t] < 3600)],
+        ["Giờ", TFS.filter((t) => TF_SECONDS[t] >= 3600 && TF_SECONDS[t] < 86400)], ["Ngày", TFS.filter((t) => TF_SECONDS[t] >= 86400)]];
+      m.innerHTML = `<div class="tfm-head"><b>Khung thời gian</b><span>★ hiện trên thanh</span></div>`
+        + groups.map(([g, list]) => `<div class="tfm-g">${g}</div>` + list.map((t) => `<div class="tfm-row${t === this.interval ? " on" : ""}" data-tf="${t}">
+            <span class="tfm-k">${t}</span><span class="tfm-n">${this.tfName(t)}</span>
+            <button type="button" class="tfm-star${fav.includes(t) ? " on" : ""}" data-star="${t}" title="${fav.includes(t) ? "Bỏ khỏi thanh" : "Thêm vào thanh"}">★</button></div>`).join("")).join("");
+      m.querySelectorAll(".tfm-row").forEach((row) => (row.onclick = (e) => {
+        if (e.target.closest(".tfm-star")) return;
+        this.closeTfMenu();
+        this.pickTf(row.dataset.tf);
+      }));
+      m.querySelectorAll(".tfm-star").forEach((b) => (b.onclick = (e) => {
+        e.stopPropagation();
+        const t = b.dataset.star, cur = this.tfFavs();
+        const next = cur.includes(t) ? cur.filter((x) => x !== t) : cur.concat(t);
+        if (!next.length) { toast("Giữ ít nhất 1 khung trên thanh", true); return; }
+        store.set("aurum.tfFav", JSON.stringify(TFS.filter((x) => next.includes(x))));
+        this.renderTfStrip();
+      }));
     },
 
     /** Crosshair time: with seconds on the second charts. */
@@ -6280,9 +6352,7 @@
       const replayTime = this.replay ? this.replayNow() : null;
       const oldBars = this.replay ? this.bars : null;
       this.replayInterval = this.interval;
-      document.querySelectorAll("#tfButtons button").forEach((b) => b.classList.toggle("on", b.dataset.tf === this.interval));
-      const more = $("tfMore");
-      if (more) { more.value = TF_MORE.includes(this.interval) ? this.interval : ""; more.classList.toggle("on", TF_MORE.includes(this.interval)); }
+      this.renderTfStrip();
       // The picked timeframe in view on a phone, where the row scrolls.
       const tfBox = $("tfButtons"), tfOn = tfBox.querySelector(".on");
       if (tfOn) {
