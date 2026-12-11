@@ -10217,6 +10217,7 @@
         ["Viết Pine", "Viết Pine Script v5 cho TradingView / Vela để vẽ: ", true],
       ];
       $("aiPanel").innerHTML = `<div class="ai-head"><b>✦ Claude</b><span class="muted small" id="aiModel"></span><span class="grow"></span>
+          <button class="icon-btn plain" id="aiWeb" type="button" title="Miễn phí: chép dữ liệu chart để dán vào Claude.ai (tài khoản Claude của bạn)">Claude.ai ↗</button>
           <button class="icon-btn plain" id="aiNew" type="button" title="Cuộc trò chuyện mới">＋</button>
           <button class="icon-btn plain" id="aiSet" type="button" title="Khoá API, mô hình, chi phí">⚙</button>
           <button class="icon-btn plain" id="aiClose" type="button" title="Đóng">✕</button></div>
@@ -10229,6 +10230,7 @@
         </form>`;
       $("aiClose").onclick = () => this.toggleAi(false);
       $("aiSet").onclick = () => this.aiSettings();
+      $("aiWeb").onclick = () => this.aiCopyForWeb();
       $("aiNew").onclick = () => {
         const st = this.aiState();
         if (st.busy && st.abort) st.abort.abort();
@@ -10282,7 +10284,8 @@
         const need = st.old ? `<p class="ai-err">Máy chủ bot chưa có Claude: cập nhật máy chủ lên bản 10.6 (tab Máy chủ → Cập nhật).</p>`
           : s && s.installing ? `<p>Máy chủ đang cài thư viện Claude lần đầu (1–2 phút)<span class="ai-dots"></span></p>`
           : s && s.installError ? `<p class="ai-err">Chưa cài được thư viện Claude trên máy chủ: ${esc(s.installError)}</p>`
-          : s && !s.hasKey && !s.envKey ? `<p><b>Chưa có khoá API Claude.</b> Bấm ⚙ ở trên để nhập khoá (tạo ở console.anthropic.com → API Keys).</p>` : "";
+          : s && !s.hasKey && !s.envKey ? `<p><b>Chưa có khoá API Claude.</b> Bấm ⚙ ở trên để nhập khoá (tạo ở console.anthropic.com → API Keys),
+            hoặc dùng miễn phí bằng tài khoản Claude của bạn: bấm <b>Claude.ai ↗</b> để chép dữ liệu chart rồi dán vào Claude.ai.</p>` : "";
         log.innerHTML = `<div class="ai-empty"><p><b>Claude</b> đọc chart bạn đang xem — nến khung hiện tại và khung lớn, các mức ICT, FVG,
           lệnh đang mở, giới hạn quỹ và ảnh chart — rồi trả lời theo đó.</p>
           <p>Hỏi bất cứ điều gì: phân tích, kế hoạch lệnh, giải thích một cây nến, hay nhờ viết Pine Script cho TradingView / Vela.
@@ -10380,6 +10383,33 @@
         c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
         return c.toDataURL("image/jpeg", 0.8);
       } catch { return null; }
+    },
+
+    /** Without an API key: the chart's data (and its picture) for the owner to paste into Claude.ai with their
+     *  own Claude account (free or Pro), the same as this panel would send. */
+    async aiCopyForWeb() {
+      const question = ($("aiInput") && $("aiInput").value.trim()) || "Phân tích chart này theo ICT: xu hướng, thanh khoản, FVG, kịch bản, vùng vào / SL / TP.";
+      const text = "Bạn là trợ lý giao dịch theo ICT. Dưới đây là dữ liệu chart của tôi từ app Aurum Pro (giờ Việt Nam). "
+        + "Trả lời bằng tiếng Việt, ngắn gọn, nói rõ khi thiếu dữ liệu thay vì đoán giá.\n\n<chart_context>\n" + this.aiContext()
+        + "\n</chart_context>\n\nCâu hỏi: " + question;
+      let copied = true;
+      try { await navigator.clipboard.writeText(text); } catch { copied = false; }
+      const shot = this.aiShot();
+      sheet.open(`<h3>Hỏi trên Claude.ai (miễn phí)</h3>
+        <p class="muted small">Dùng tài khoản Claude của bạn (gói Free hoặc Pro), không tốn tiền API. Gói Free có giới hạn số tin nhắn mỗi ngày.</p>
+        <ol class="small">
+          <li>${copied ? "Dữ liệu chart và câu hỏi <b>đã được chép</b>." : "Bấm <b>Chép dữ liệu</b> bên dưới."}</li>
+          <li>Bấm <b>Mở Claude.ai</b>, rồi dán (Ctrl+V / giữ ô nhập → Dán) vào ô chat.</li>
+          <li>Muốn Claude xem cả hình: bấm <b>Tải ảnh chart</b> rồi kéo / đính kèm ảnh vào cùng tin nhắn.</li>
+        </ol>
+        <div class="ai-set"><div class="row">
+          <button class="btn btn-ghost btn-small" id="aiWebCopy" type="button">Chép dữ liệu</button>
+          ${shot ? `<a class="btn btn-ghost btn-small" id="aiWebShot" download="aurum-${esc(this.symbolKey())}-${esc(this.interval)}.jpg" href="${shot}">Tải ảnh chart</a>` : ""}
+          <a class="btn btn-gold btn-small" href="https://claude.ai/new" target="_blank" rel="noopener">Mở Claude.ai ↗</a>
+        </div></div>
+        <p class="muted small">Câu trả lời ở Claude.ai không tự vẽ mức lên chart như khi dùng khoá API.</p>`, (el) => {
+        el.querySelector("#aiWebCopy").onclick = () => navigator.clipboard.writeText(text).then(() => toast("Đã chép dữ liệu chart"), () => toast("Trình duyệt không cho chép", true));
+      });
     },
 
     async aiSend(question) {
