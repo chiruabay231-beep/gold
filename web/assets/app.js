@@ -3031,7 +3031,7 @@
       this.renderDraftBar(price, side, kind);
     },
 
-    /** The pending order being set up, confirmed right on the chart (the full form is under it).
+    /** The pending order being set up, confirmed right on the chart (the hidden form under it keeps its values).
      *  SL and TP are typed right here, removed with their ✕ or added back with + SL / + TP. */
     renderDraftBar(price, side, kind) {
       const bar = $("draftBar");
