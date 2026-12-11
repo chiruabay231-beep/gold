@@ -878,11 +878,9 @@
       }
       if (bx != null) {
         g.fillStyle = alpha(c7, 0.92);
-        // Under the quick-trade box when that sits at the top right (o.chipY, set by the chart).
-        const cy = o.chipY && bx + tw + 8 > o.chipX ? o.chipY : 22;
-        g.beginPath(); g.roundRect(bx, cy, tw + 8, 16, 4); g.fill();
+        g.beginPath(); g.roundRect(bx, 22, tw + 8, 16, 4); g.fill();
         g.fillStyle = "#1a1205"; g.textAlign = "left"; g.textBaseline = "middle";
-        g.fillText(text, bx + 4, cy + 8.5);
+        g.fillText(text, bx + 4, 30.5);
         g.textBaseline = "bottom";
       }
       g.font = "10px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif";

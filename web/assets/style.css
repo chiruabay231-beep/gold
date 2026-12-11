@@ -1491,11 +1491,8 @@ html[data-theme="light"] .fav-bar button.on { color: #9a6a00; background: rgba(2
   .tabs button { padding: 7px 12px; gap: 6px; }
 }
 
-/* quick trade: top right by the price scale (--psw = its width), top left while a label sits there */
-.quick-trade { left: auto; right: calc(var(--psw, 62px) + 8px); }
-.quick-trade.at-left { right: auto; left: 6px; }
-/* the second chart's: level with the first one's, its name stays at the top left */
-.quick-trade.second { top: 6px; }
+/* the second chart's quick trade: top right by its price scale (--psw = its width), its name at the top left */
+.quick-trade.second { top: 6px; left: auto; right: calc(var(--psw, 62px) + 8px); }
 
 /* the drawing bar of a picked drawing: framed in gold, the drawing's colour and name up front */
 .draw-bar.sel { border-color: rgba(242, 193, 78, .55);
@@ -1504,3 +1501,90 @@ html[data-theme="light"] .fav-bar button.on { color: #9a6a00; background: rgba(2
 .draw-bar .db-name { display: inline-flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 4px 0 2px; font: 700 12.5px/1.05 var(--font); color: var(--text); }
 .draw-bar .db-name small { font: 700 9px/1 var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--gold); }
 @media (max-width: 600px) { .draw-bar .db-name { display: none; } }
+
+/* ============ Quick trade above the chart: one gold-edged bar at the top right, over the news ============ */
+.chart-sub { align-items: flex-start; }
+.sub-right { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; min-width: 0; max-width: 100%; }
+.sub-right .news-strip { margin-left: 0; max-width: 100%; }
+body.chart-full .chart-sub { display: flex; }
+#ticket.quick-trade { position: static; flex-direction: row; align-items: center; gap: 8px; padding: 5px; border-radius: 16px;
+  background: linear-gradient(180deg, rgba(30, 30, 36, .92), rgba(10, 10, 13, .92)); border: 1px solid rgba(242, 193, 78, .22);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .38), inset 0 1px 0 rgba(255, 255, 255, .06); }
+#ticket.quick-trade[hidden] { display: none; }
+#ticket .qt-row { align-items: center; gap: 6px; }
+#ticket .prop-chip { align-self: center; }
+/* BÁN / MUA: a little candle beside the price, red falling / blue rising */
+.quick-trade .qt { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-width: 128px; height: 44px; padding: 0 14px; border-radius: 12px;
+  position: relative; overflow: hidden; transition: transform .12s, box-shadow .15s, filter .12s; }
+.quick-trade .qt::before { content: ""; position: absolute; inset: 0 0 50% 0; background: linear-gradient(180deg, rgba(255, 255, 255, .16), transparent); pointer-events: none; }
+.quick-trade .qt .qt-c { width: 12px; height: 24px; flex: none; color: rgba(255, 255, 255, .92); filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .25)); }
+.quick-trade .qt .qt-t { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; font: inherit; letter-spacing: 0; opacity: 1; }
+.quick-trade .qt.buy .qt-t { align-items: flex-end; }
+.quick-trade .qt b { font: 800 16px/1 var(--font); font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+.quick-trade .qt .qt-t > span { font: 700 9.5px/1 var(--font); letter-spacing: .2em; opacity: .85; }
+.quick-trade .qt.sell { box-shadow: 0 8px 20px rgba(224, 54, 76, .28), inset 0 1px 0 rgba(255, 255, 255, .25); }
+.quick-trade .qt.buy { box-shadow: 0 8px 20px rgba(47, 105, 240, .28), inset 0 1px 0 rgba(255, 255, 255, .25); }
+.quick-trade .qt:hover { transform: translateY(-1px); filter: brightness(1.08); }
+.quick-trade .qt.sell:hover { box-shadow: 0 10px 26px rgba(224, 54, 76, .45), inset 0 1px 0 rgba(255, 255, 255, .3); }
+.quick-trade .qt.buy:hover { box-shadow: 0 10px 26px rgba(47, 105, 240, .45), inset 0 1px 0 rgba(255, 255, 255, .3); }
+.quick-trade .qt:active { transform: translateY(0) scale(.97); }
+/* lot in the middle: the spread over it */
+#ticket .qt-mid { gap: 3px; }
+#ticket .qt-lot { height: 32px; border-radius: 10px; background: rgba(255, 255, 255, .04); border-color: rgba(255, 255, 255, .10); }
+#ticket .qt-lot input { width: 50px; font-size: 14px; }
+/* Lệnh chờ: a violet pill of the same height */
+#ticket .qt-pend { width: auto; height: 44px; padding: 0 14px; display: inline-flex; align-items: center; gap: 7px; border-radius: 12px; font: 700 12.5px/1 var(--font);
+  border: 1px solid rgba(155, 107, 255, .35); background: rgba(155, 107, 255, .08); color: var(--text); }
+#ticket .qt-pend:hover { background: rgba(155, 107, 255, .16); border-color: rgba(155, 107, 255, .6); }
+html[data-theme="light"] #ticket.quick-trade { background: linear-gradient(180deg, #ffffff, #f3f5f9); border-color: rgba(176, 132, 30, .30); box-shadow: 0 8px 22px rgba(20, 30, 50, .10), inset 0 1px 0 #fff; }
+html[data-theme="light"] #ticket .qt-lot { background: #fff; border-color: #dfe3ea; }
+@media (max-width: 600px) {
+  .sub-right { width: 100%; align-items: stretch; }
+  #ticket.quick-trade { gap: 5px; padding: 4px; border-radius: 14px; }
+  #ticket .qt-row { flex: 1 1 auto; gap: 4px; }
+  #ticket .qt { flex: 1 1 0; min-width: 0; height: 42px; padding: 0 8px; gap: 6px; }
+  #ticket .qt b { font-size: 14px; }
+  #ticket .qt .qt-c { width: 9px; height: 20px; }
+  #ticket .qt-lot input { width: 40px; font-size: 13px; }
+  #ticket .qt-lot button { width: 20px; }
+  #ticket .qt-pend { height: 42px; padding: 0 10px; }
+  #ticket .qt-pend span { display: none; }
+  .sub-right .news-strip { justify-content: flex-end; }
+}
+
+/* ============ Favourite drawing tools: the floating bar, finished ============ */
+.fav-bar { gap: 2px; padding: 5px 6px; border-radius: 14px;
+  background: linear-gradient(180deg, rgba(34, 34, 40, .96), rgba(14, 14, 18, .96));
+  border: 1px solid rgba(242, 193, 78, .20);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .07);
+  backdrop-filter: blur(14px) saturate(1.2); }
+.fav-bar::before { content: ""; position: absolute; left: 14px; right: 14px; top: -1px; height: 1px; background: linear-gradient(90deg, transparent, rgba(247, 210, 122, .7), transparent); pointer-events: none; }
+.fav-bar .grip { padding: 6px 6px 6px 4px; }
+.fav-bar .grip i { background: rgba(242, 193, 78, .55); }
+.fav-bar .grip:hover i { background: var(--gold); }
+.fav-bar .fav-sep { height: 22px; margin: 0 5px 0 2px; background: linear-gradient(180deg, transparent, rgba(242, 193, 78, .35), transparent); }
+.fav-bar button { width: 36px; height: 36px; border-radius: 10px; color: #cfd5e2; transition: background .14s, color .14s, box-shadow .14s; }
+.fav-bar button svg { width: 22px; height: 22px; }
+.fav-bar button svg circle { fill: #15151a; stroke: currentColor; stroke-width: 1.4; }
+.fav-bar button:hover { background: rgba(242, 193, 78, .10); color: #f7d27a; box-shadow: inset 0 0 0 1px rgba(242, 193, 78, .25); }
+.fav-bar button.on { color: #1a1205; background: linear-gradient(180deg, #f7d27a, #e3a92f); box-shadow: 0 4px 14px rgba(242, 193, 78, .40), inset 0 1px 0 rgba(255, 255, 255, .5); }
+.fav-bar button.on svg circle { fill: #f2c14e; stroke: #1a1205; }
+html[data-theme="light"] .fav-bar { background: linear-gradient(180deg, #ffffff, #f4f6fa); border-color: rgba(176, 132, 30, .30); box-shadow: 0 12px 30px rgba(20, 30, 50, .16), inset 0 1px 0 #fff; }
+html[data-theme="light"] .fav-bar button { color: #3a4356; }
+html[data-theme="light"] .fav-bar button svg circle { fill: #fff; }
+html[data-theme="light"] .fav-bar button:hover { color: #9a6c12; background: rgba(242, 193, 78, .14); }
+
+/* ============ Claude: a round gold button at the bottom right (chart tab only) ============ */
+.ai-btn.ai-fab { position: fixed; right: 22px; bottom: 22px; z-index: 45; display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 20px 0 16px;
+  border-radius: 999px; border: 0; color: #1a1205; background: linear-gradient(180deg, #f9dc8d, #e3a92f);
+  box-shadow: 0 14px 32px rgba(242, 193, 78, .35), 0 4px 12px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .55); transition: transform .15s, box-shadow .15s; }
+.ai-btn.ai-fab svg { width: 19px; height: 19px; }
+.ai-btn.ai-fab span { font: 800 14px/1 var(--font); letter-spacing: .02em; }
+.ai-btn.ai-fab:hover { transform: translateY(-2px); box-shadow: 0 18px 38px rgba(242, 193, 78, .45), 0 6px 14px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .6); }
+.ai-btn.ai-fab[hidden], .ai-btn.ai-fab.on, body:not([data-tab="chart"]) .ai-btn.ai-fab { display: none; }
+body.chart-full .ai-btn.ai-fab { right: 62px; bottom: 56px; }
+@media (max-width: 760px) {
+  .ai-btn.ai-fab { right: 14px; bottom: 16px; width: 50px; height: 50px; padding: 0; justify-content: center; }
+  .ai-btn.ai-fab span { display: none; }
+  body.chart-full .ai-btn.ai-fab { right: 14px; bottom: 62px; }
+}

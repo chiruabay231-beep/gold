@@ -2356,6 +2356,7 @@
     renderTabs() {
       const list = this.tabList();
       if (!list.some(([k]) => k === this.tab)) this.tab = "chart";
+      document.body.dataset.tab = this.tab;
       $("tabs").innerHTML = list.map(([k, name]) => `<button type="button" data-tab="${k}" class="${k === this.tab ? "on" : ""}">${uiIcon(UI_ICON[k] || UI_ICON.trade, 16)}<span>${name}</span></button>`).join("");
       $("tabs").querySelectorAll("button").forEach((b) => (b.onclick = () => this.setTab(b.dataset.tab)));
       document.querySelectorAll("#dashView .tab").forEach((el) => {
@@ -3134,7 +3135,7 @@
         // The chart under the BUY / SELL box: the entry in its middle, SL / TP inside it (so the scale stays put).
         const ph = (this.chart.paneSize ? this.chart.paneSize().height : 0) || $("chart").clientHeight;
         const tk = $("ticket");
-        const v0 = Math.min(ph * 0.5, tk && !tk.hidden ? tk.offsetTop + tk.offsetHeight + 12 : 12);
+        const v0 = Math.min(ph * 0.5, tk && !tk.hidden && $("chartWrap").contains(tk) ? tk.offsetTop + tk.offsetHeight + 12 : 12);
         // …and above the order bar that opens at the chart's foot (taller on a phone).
         const v1 = Math.max(v0 + 40, ph - (innerWidth < 600 ? 160 : 64));
         const mid = this.series.coordinateToPrice((v0 + v1) / 2);
@@ -6033,6 +6034,8 @@
       $("redoBtn").onclick = () => this.redoDrawing();
       $("drawBtn").onclick = () => this.toggleRail();
       $("styleBtn").onclick = () => this.chartStyleSheet();
+      // Claude: a round gold button at the page's bottom right (over the chart tab only).
+      if ($("aiBtn").parentElement !== document.body) { document.body.appendChild($("aiBtn")); $("aiBtn").classList.add("ai-fab"); }
       $("aiBtn").hidden = !this.owner;
       $("aiBtn").onclick = () => this.toggleAi();
       if (this.owner && store.get("aurum.aiOpen") && window.innerWidth > 760) this.toggleAi(true);
@@ -7474,24 +7477,12 @@
       this.syncLines();
     },
 
-    /** BUY / SELL at the chart's top right, by the price scale (the "Ngày mới →" countdown just under it);
-     *  at the top left while a news line (coming, or out in the last 15 minutes) runs under it there. */
-    placeTicket(paneW) {
-      const t = $("ticket");
-      if (!t || !this.chart) return;
-      if (t.hidden) { this.chipY = 0; return; }
-      const psw = Math.round(this.chart.priceScale("right").width());
-      const psw2 = this.chart2 && this.pair() ? Math.round(this.chart2.priceScale("right").width()) : 0;
-      const left = paneW - t.offsetWidth - 8;
-      const busy = (this.newsXs || []).some((x) => x > left - 12 && x < paneW);
-      this.chipY = busy ? 0 : t.offsetTop + t.offsetHeight + 6;
-      this.chipX = left - 4;
-      const key = `${psw}|${psw2}|${busy}`;
-      if (key === this.ticketKey) return;
-      this.ticketKey = key;
-      t.style.setProperty("--psw", psw + "px");
-      t.classList.toggle("at-left", busy);
-      if (psw2) $("ticket2").style.setProperty("--psw", psw2 + "px");
+    /** The second chart's BUY / SELL clear of its price scale (the main chart's sits above the chart). */
+    placeTicket() {
+      const t2 = $("ticket2");
+      if (!t2 || !this.chart2 || !this.pair()) return;
+      const w = Math.round(this.chart2.priceScale("right").width());
+      if (w !== this.psw2) { this.psw2 = w; t2.style.setProperty("--psw", w + "px"); }
     },
 
     updateTouchAction() {
@@ -10841,7 +10832,6 @@
     /** Red and orange USD news on the chart: a dashed line at the release time (ahead of the last bar for
      *  the ones to come) with a flag at the bottom: the time and a short name. */
     drawNews(g, width, height) {
-      this.newsXs = [];
       if (!showInd.news || !this.news || this.replay) return;
       const bars = this.viewBars(), sec = TF_SECONDS[this.interval] || 60;
       if (!bars.length) return;
@@ -10868,7 +10858,6 @@
           this.newsDots.push({ x: xx, y, e });
           return;
         }
-        this.newsXs.push(xx);
         g.strokeStyle = rgba(color, e.time > nowS ? 0.75 : 0.45); g.lineWidth = 1; g.setLineDash([3, 3]);
         g.beginPath(); g.moveTo(xx, 0); g.lineTo(xx, height); g.stroke();
         g.setLineDash([]);
@@ -11109,8 +11098,7 @@
               draw: (target) => target.useMediaCoordinateSpace(({ context, mediaSize }) => withPop(context, () => {
                 const ts = term.chart.timeScale();
                 const X = (i) => ts.logicalToCoordinate(i), Y = (v) => term.series.priceToCoordinate(v);
-                term.placeTicket(mediaSize.width);
-                if (term.ict) { term.ict.chipY = term.chipY; term.ict.chipX = term.chipX; }
+                term.placeTicket();
                 if (term.ict) window.ICT.draw(context, term.ict, term.ictCfg, X, Y, mediaSize.width, mediaSize.height);
                 if (term.models && window.MODELS) window.MODELS.draw(context, term.models, term.modelCfg, X, Y, mediaSize.width, mediaSize.height, (v) => fmt(v, term.digits));
                 const W = mediaSize.width, H = mediaSize.height, F = (v) => fmt(v, term.digits);
