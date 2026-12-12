@@ -35,7 +35,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "10.6"
+VERSION = "10.7"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -796,6 +796,10 @@ PROP_PRESETS = {
                    "note": "Lỗ ngày 5% (tính từ số lớn hơn của balance / equity đầu ngày theo giờ máy chủ MT5) — chạm là MẤT tài khoản; lỗ tối đa 10% vốn ban đầu."},
     "the5ers-hg": {"name": "The5ers Hyper Growth", "dailyPct": 3.0, "maxPct": 6.0, "basis": "max",
                    "note": "Lỗ ngày 3% — chạm là tạm dừng tới ngày sau; lỗ tối đa 6% vốn ban đầu."},
+    # UZO: the limits differ by the program bought and were not checked here — start from these and set them from the
+    # program's own rules (UZO dashboard).
+    "uzo": {"name": "UZO (đặt theo chương trình)", "dailyPct": 5.0, "maxPct": 10.0, "basis": "max",
+            "note": "Chưa có số chuẩn của UZO: sửa lỗ ngày / lỗ tối đa đúng theo chương trình UZO đã mua (xem trang quản lý UZO)."},
     "custom": {"name": "Tự đặt", "dailyPct": 5.0, "maxPct": 10.0, "basis": "max", "note": "Đặt theo quy định quỹ của bạn."},
 }
 
@@ -805,6 +809,8 @@ def prop_detect(a):
     name = f"{getattr(a, 'company', '') or ''} {getattr(a, 'server', '') or ''}".lower()
     if "fivepercent" in name or "5ers" in name or "five percent" in name:
         return "the5ers-hs"
+    if re.search(r"\buzo", name):
+        return "uzo"
     return None
 
 

@@ -203,6 +203,9 @@ struct BrokerLoginView: View {
         case exness = "Exness"
         /// The5ers' funded / challenge accounts (MT5, server "FivePercentOnline-Real" as their e-mail gives it).
         case the5ers = "The5ers"
+        /// UZO's challenge / funded accounts on MT5: the server is the one on the account's card in the UZO
+        /// dashboard (TradeLocker accounts can't be used here).
+        case uzo = "UZO"
         case other = "Sàn MT5 khác"
         var id: String { rawValue }
     }
@@ -385,7 +388,7 @@ struct BrokerLoginView: View {
                 withAnimation { showAddForm = !formOpen }
             } label: {
                 HStack {
-                    Label("Thêm tài khoản Exness / The5ers / MT5", systemImage: "person.crop.circle.badge.plus")
+                    Label("Thêm tài khoản Exness / The5ers / UZO / MT5", systemImage: "person.crop.circle.badge.plus")
                     Spacer()
                     Image(systemName: "chevron.down")
                         .font(.footnote.weight(.semibold))
@@ -399,9 +402,7 @@ struct BrokerLoginView: View {
                 }
                 .pickerStyle(.segmented)
                 HStack {
-                    TextField(broker == .exness ? "Server (để trống = tự tìm), vd Exness-MT5Trial7"
-                              : broker == .the5ers ? "Server trong email The5ers, vd FivePercentOnline-Real" : "Server (để trống = tự tìm)",
-                              text: $server)
+                    TextField(serverHint, text: $server)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     if broker == .the5ers {
@@ -440,12 +441,30 @@ struct BrokerLoginView: View {
             }
         } footer: {
             if formOpen {
-                Text(broker == .exness
-                     ? "Server và số tài khoản: Exness Personal Area → tài khoản → Thông tin. Đặt lệnh cần mật khẩu chính (không phải investor)."
-                     : broker == .the5ers
-                     ? "Số tài khoản, mật khẩu và server: trong email The5ers gửi khi cấp tài khoản (hoặc trang quản lý của The5ers). Lần đầu: trên máy Windows mở MT5 → Tệp → Mở tài khoản → gõ \"The5ers\" / \"Five Percent\" → Tiếp → Huỷ, để MT5 biết server của The5ers. Lệnh đặt từ app được tính là lệnh tự động (EA): kiểm tra quy định của The5ers; luôn đặt SL."
-                     : "Cần cài MT5 của sàn đó trên VPS và đăng nhập một lần trong MT5.")
+                Text(brokerNote)
             }
+        }
+    }
+
+    private var serverHint: String {
+        switch broker {
+        case .exness: return "Server (để trống = tự tìm), vd Exness-MT5Trial7"
+        case .the5ers: return "Server trong email The5ers, vd FivePercentOnline-Real"
+        case .uzo: return "Server trên thẻ tài khoản UZO (gõ đúng từng chữ)"
+        case .other: return "Server (để trống = tự tìm)"
+        }
+    }
+
+    private var brokerNote: String {
+        switch broker {
+        case .exness:
+            return "Server và số tài khoản: Exness Personal Area → tài khoản → Thông tin. Đặt lệnh cần mật khẩu chính (không phải investor)."
+        case .the5ers:
+            return "Số tài khoản, mật khẩu và server: trong email The5ers gửi khi cấp tài khoản (hoặc trang quản lý của The5ers). Lần đầu: trên máy Windows mở MT5 → Tệp → Mở tài khoản → gõ \"The5ers\" / \"Five Percent\" → Tiếp → Huỷ, để MT5 biết server của The5ers. Lệnh đặt từ app được tính là lệnh tự động (EA): kiểm tra quy định của The5ers; luôn đặt SL."
+        case .uzo:
+            return "Chỉ tài khoản UZO trên MT5 (không dùng được TradeLocker). Số tài khoản (dãy số, không phải email), mật khẩu và server: trên thẻ tài khoản trong trang quản lý UZO; server phải gõ đúng y hệt, mật khẩu phân biệt hoa thường. Lần đầu: trên máy Windows mở MT5 → Tệp → Mở tài khoản → gõ \"UZO\" → Tiếp → Huỷ, để MT5 biết server của UZO. Lệnh đặt từ app được tính là lệnh tự động (EA): kiểm tra quy định chương trình UZO đã mua; luôn đặt SL."
+        case .other:
+            return "Cần cài MT5 của sàn đó trên VPS và đăng nhập một lần trong MT5."
         }
     }
 

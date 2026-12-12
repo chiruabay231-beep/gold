@@ -5805,8 +5805,10 @@
       box.innerHTML = `<div class="panel-head"><h3>Tài khoản MT5</h3>${t.login ? '<button class="btn btn-ghost btn-small" id="mtOut" type="button">Đăng xuất</button>' : ""}</div>
         ${list == null ? '<p class="muted small">Máy chủ chưa có danh sách tài khoản chung (cần cập nhật máy chủ lên bản 3.7). Vẫn đăng nhập được ở dưới.</p>' : ""}
         ${rows ? `<div class="list">${rows}</div>` : list ? '<p class="muted small">Chưa có tài khoản nào. Thêm ở dưới (tài khoản đã đăng nhập trên app cũng hiện ở đây sau khi mở app một lần).</p>' : ""}
-        <details class="acct-add" ${list && list.length ? "" : "open"}><summary>＋ Thêm tài khoản Exness / The5ers / MT5</summary>
-        <div class="row-btns"><button class="btn btn-ghost btn-small" id="mtThe5ers" type="button">Quỹ The5ers: điền server FivePercentOnline-Real</button></div>
+        <details class="acct-add" ${list && list.length ? "" : "open"}><summary>＋ Thêm tài khoản Exness / The5ers / UZO / MT5</summary>
+        <div class="row-btns"><button class="btn btn-ghost btn-small" id="mtThe5ers" type="button">Quỹ The5ers: điền server FivePercentOnline-Real</button><button class="btn btn-ghost btn-small" id="mtUzo" type="button">Quỹ UZO</button></div>
+        <p class="muted small" id="mtUzoNote" hidden>UZO: chỉ tài khoản MT5 (không dùng được TradeLocker). Số tài khoản (dãy số, không phải email), mật khẩu và server nằm trên thẻ tài khoản trong trang quản lý UZO — server gõ đúng y hệt, mật khẩu phân biệt hoa thường.
+          Lần đầu: trên máy Windows mở MT5 → Tệp → Mở tài khoản → gõ "UZO" → Tiếp → Huỷ, để MT5 biết server của UZO. Lệnh từ web / app được tính là lệnh tự động (EA) — xem quy định chương trình UZO đã mua, luôn đặt SL.</p>
         <div class="fields two">
           <label>Số tài khoản<input id="mtLogin" inputmode="numeric" autocomplete="username"></label>
           <label>Mật khẩu chính (không phải investor)<input id="mtPass" type="password" autocomplete="current-password"></label>
@@ -5818,7 +5820,15 @@
         <p class="muted small">Sàn khác Exness (vd EZSquare, The5ers): MT5 trên VPS phải tìm được server đó trước — trong MT5: Tệp → Mở tài khoản → tìm tên sàn (The5ers: "The5ers" / "Five Percent") → Tiếp → Huỷ.
           The5ers: số tài khoản, mật khẩu, server trong email cấp tài khoản; lệnh từ web / app được tính là lệnh tự động (EA) — xem quy định của The5ers, luôn đặt SL.</p></details>`;
       const t5 = $("mtThe5ers");
-      if (t5) t5.onclick = () => { $("mtServer").value = "FivePercentOnline-Real"; $("mtLogin").focus(); };
+      if (t5) t5.onclick = () => { $("mtServer").value = "FivePercentOnline-Real"; $("mtUzoNote").hidden = true; $("mtLogin").focus(); };
+      // UZO's server name isn't fixed here: it is the one on the account's card in the UZO dashboard.
+      $("mtUzo").onclick = () => {
+        const srv = $("mtServer");
+        if (!/uzo/i.test(srv.value)) srv.value = "";
+        srv.placeholder = "Server trên thẻ tài khoản UZO (gõ đúng từng chữ)";
+        $("mtUzoNote").hidden = false;
+        srv.focus();
+      };
       const after = async (r, what) => {
         if (!r) return;
         this.htfData = null;
