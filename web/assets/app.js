@@ -9598,6 +9598,8 @@
       const l1 = image ? null : lumOf(bg), l2 = type === "gradient" ? lumOf(st.bg2 || st.bg) : l1;
       const lum = l1 == null ? (light ? 1 : 0) : (l1 + (l2 == null ? l1 : l2)) / 2;
       const axisText = lum > 0.55 ? "#000000" : "#f1f4f9";
+      // Words drawn on the chart (liquidity's "quét / phá") follow the same light / dark.
+      this.chartLight = lum > 0.55;
       const layoutOf = () => Object.assign(axisFont(bg, light), { textColor: axisText, background: paint });
       this.applyChartBgImage(image, bg);
       // The default grid: faint grey on the black chart, light on the white one.
@@ -11228,7 +11230,7 @@
                 if (term.models && window.MODELS) window.MODELS.draw(context, term.models, term.modelCfg, X, Y, mediaSize.width, mediaSize.height, (v) => fmt(v, term.digits));
                 const W = mediaSize.width, H = mediaSize.height, F = (v) => fmt(v, term.digits);
                 if (term.macro && window.MACRO) window.MACRO.draw(context, term.macro, term.macroCfg, (t) => term.timeX(t), W, H);
-                if (term.liq && window.LIQ) window.LIQ.draw(context, term.liq, term.liqCfg, (t) => term.timeX(t), Y, mediaSize.width, mediaSize.height, (v) => fmt(v, term.digits));
+                if (term.liq && window.LIQ) window.LIQ.draw(context, term.liq, term.liqCfg, (t) => term.timeX(t), Y, mediaSize.width, mediaSize.height, (v) => fmt(v, term.digits), !!term.chartLight);
                 if (term.plan && window.PLAN) window.PLAN.draw(context, term.plan, term.planCfg, (t) => term.timeX(t), X, Y, mediaSize.width, mediaSize.height, (v) => fmt(v, term.digits));
                 if (term.smt) window.ICT.drawSMT(context, term.smt, X, Y, mediaSize.width, { bull: term.ictCfg.smtBull, bear: term.ictCfg.smtBear });
                 term.drawSharkZones(context, mediaSize.width, false);

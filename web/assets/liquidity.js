@@ -198,12 +198,13 @@
     return `rgba(${parseInt(h.slice(0, 2), 16)}, ${parseInt(h.slice(2, 4), 16)}, ${parseInt(h.slice(4, 6), 16)}, ${a})`;
   }
 
-  function draw(g, o, cfg, T, Y, w, h, fmt) {
+  /** `light`: the chart's background is light (the words go dark), else dark (they go light). */
+  function draw(g, o, cfg, T, Y, w, h, fmt, light) {
     if (!o) return;
     fmt = fmt || ((v) => v.toFixed(2));
     g.save();
     g.font = "600 10.5px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif"; g.textBaseline = "middle";
-    const labels = [];
+    const labels = [], placed = [];
     o.pools.forEach((p) => {
       const strong = p.grade === "strong", c = p.side > 0 ? cfg.bsl : cfg.ssl, taken = p.taken != null;
       const y = Y(p.price), yb = Y(p.side > 0 ? p.price - o.tol : p.price + o.tol);
@@ -219,8 +220,20 @@
       g.fillStyle = c;
       p.src.forEach((s) => { const x = T(s.t); if (x != null && x >= x0 && x <= x1) { g.beginPath(); g.arc(x, y, s.src === "swing" ? 2.2 : 3, 0, Math.PI * 2); g.fill(); } });
       if (taken) {
-        g.fillStyle = c; g.textAlign = "left";
-        g.fillText(p.reclaimed ? "✓ quét" : "✕ phá", x1 + 4, y + (p.side > 0 ? -8 : 8));
+        // Left of the candle that took it, in full strength, dark on a light chart and light on a dark one.
+        g.globalAlpha = 1;
+        g.textAlign = "right";
+        g.fillStyle = light ? "#141a26" : "#f1f4f9";
+        g.font = "700 11px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif";
+        const word = p.reclaimed ? "✓ quét" : "✕ phá", ty = y + (p.side > 0 ? -8 : 8), tw = g.measureText(word).width;
+        // One word per spot: a pool taken by the same candle close by is not written twice over itself.
+        if (!placed.some((q) => Math.abs(q.x - x1) < tw && Math.abs(q.y - ty) < 12)) {
+          placed.push({ x: x1, y: ty });
+          g.lineJoin = "round"; g.lineWidth = 3; g.strokeStyle = light ? "rgba(255, 255, 255, 0.85)" : "rgba(8, 10, 16, 0.85)";
+          g.strokeText(word, x1 - 5, ty);
+          g.fillText(word, x1 - 5, ty);
+        }
+        g.font = "600 10.5px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif";
       } else if (cfg.labels) labels.push({ y, text: `${p.side > 0 ? "BSL" : "SSL"} ${strong ? "MẠNH" : "vừa"} · ${p.why.slice(0, 3).join(" · ")} · ${fmt(p.price)}`, c, strong });
       g.globalAlpha = 1;
     });
