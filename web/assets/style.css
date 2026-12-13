@@ -1714,3 +1714,6 @@ body.chart-full .ai-btn.ai-fab { right: 58px; bottom: 44px; }
 /* the news take the room left on the toolbar row; when more than fits, they scroll (from the left, not cut) */
 .chart-tools #newsStrip { flex: 1 1 240px; min-width: 240px; max-width: none; justify-content: flex-start; }
 .chart-tools #newsStrip > :first-child { margin-left: auto; }
+
+/* The Claude button steps aside while a settings panel is open (it sat over the panel's "Ok"). */
+body:has(#floatPanel:not([hidden])) .ai-btn.ai-fab { display: none; }

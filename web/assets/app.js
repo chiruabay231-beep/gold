@@ -265,7 +265,7 @@
     ["zones", "Vùng cung / cầu cá mập (chờ mua / chờ bán, ghi giá)"],
     ["smt", "SMT (khi mở 2 biểu đồ: so đỉnh/đáy với mã thứ 2)"],
     ["macro", "Macro: giờ vàng biến động mạnh nhất mỗi phiên (giờ VN, tự đổi mùa, đếm ngược)"],
-    ["liq", "Vùng thanh khoản mạnh / vừa (BSL / SSL: đỉnh đáy bằng, PDH / PDL, tuần, phiên, H1 / H4)"],
+    ["liq", "ICT Buyside / Sellside: vùng thanh khoản trên đỉnh (BSL) / dưới đáy (SSL), mạnh / vừa"],
     ["plan", "Kế hoạch giao dịch (ngày → H4 → H1, trend 3 đỉnh / 3 đáy, breakout thật / giả, nến rút râu)"],
   ];
   const showInd = (() => {
@@ -6164,7 +6164,7 @@
         <div class="toggles">${IND.filter(([k]) => (k === "flow" || k === "zones" ? flowAllowed : allowed)).map(([k, n]) => `<label class="toggle"><span>${n}</span>
           <span class="switch"><input type="checkbox" data-k="${k}" ${showInd[k] ? "checked" : ""}><span></span></span></label>`).join("")}</div>
         ${flowAllowed ? '<button class="btn btn-ghost wide" id="sharkMore">⚙ Dòng tiền cá mập (màu bong bóng, vùng cung / cầu)</button>' : ""}
-        ${allowed ? '<button class="btn btn-ghost wide" id="ictMore">⚙ Cài đặt chi tiết (phiên, màu, FVG, MSS…)</button><button class="btn btn-ghost wide" id="smcMore">⚙ Macro (giờ biến động mạnh)</button><button class="btn btn-ghost wide" id="liqMore">⚙ Vùng thanh khoản (mạnh / vừa)</button><button class="btn btn-ghost wide" id="planMore">⚙ Kế hoạch giao dịch (trend, breakout, vùng H1/H4, tín hiệu)</button>' : ""}
+        ${allowed ? '<button class="btn btn-ghost wide" id="ictMore">⚙ Cài đặt chi tiết (phiên, màu, FVG, MSS…)</button><button class="btn btn-ghost wide" id="smcMore">⚙ Macro (giờ biến động mạnh)</button><button class="btn btn-ghost wide" id="liqMore">⚙ Buyside / Sellside — vùng thanh khoản BSL / SSL (mạnh / vừa)</button><button class="btn btn-ghost wide" id="planMore">⚙ Kế hoạch giao dịch (trend, breakout, vùng H1/H4, tín hiệu)</button>' : ""}
         <h4>Chỉ báo kỹ thuật</h4>
         <div class="list" id="studyList"></div>
         <button class="btn btn-ghost wide" id="ema200Std">＋ EMA 200 chuẩn (như TradingView / MT5: giá đóng cửa, mượt từ nến đầu)</button>
@@ -7623,7 +7623,7 @@
       items.push(["tools", "✎ Công cụ vẽ…"]);
       if (this.drawings && this.drawings.list.length) items.push(["clear", `🗑 Xoá tất cả bản vẽ (${this.drawings.list.length})`]);
       if (this.drawings && this.drawings.current) items.push(["drawSettings", "⚙ Cài đặt bản vẽ…"], ["drawDel", "🗑 Xoá bản vẽ này"]);
-      items.push(["ind", "ƒx Chỉ báo…"], ["ictSettings", "⚙ Cài đặt chỉ báo ICT…"], ["macroSettings", "⚙ Macro…"], ["sessSettings", "🔔 Thông báo phiên…"], ["liqSettings", "⚙ Vùng thanh khoản…"], ["planSettings", "⚙ Kế hoạch giao dịch…"], ["chartStyle", "🎨 Cài đặt biểu đồ (màu, sáng/tối)…"]);
+      items.push(["ind", "ƒx Chỉ báo…"], ["ictSettings", "⚙ Cài đặt chỉ báo ICT…"], ["macroSettings", "⚙ Macro…"], ["sessSettings", "🔔 Thông báo phiên…"], ["liqSettings", "⚙ Buyside / Sellside (BSL / SSL)…"], ["planSettings", "⚙ Kế hoạch giao dịch…"], ["chartStyle", "🎨 Cài đặt biểu đồ (màu, sáng/tối)…"]);
       const menu = $("ctxMenu");
       menu.innerHTML = items.map(([k, t]) => `<button type="button" data-k="${k}">${esc(t)}</button>`).join("");
       menu.hidden = false;
@@ -9349,6 +9349,7 @@
             + tog("vi", "Hiện VI (Volume Imbalance)") + numf("viCount", "Giữ VI gần nhất") + tog("viKeep", "Giữ VI khi nến chạm / xuyên qua (dừng tại cây đó)") + tog("viHideTouched", "Ẩn VI đã bị chạm")
             + head("Cấu trúc") + tog("mss", "MSS (đổi cấu trúc)") + tog("bos", "BOS (phá cấu trúc cùng xu hướng)") + numf("swing", "Swing: số nến mỗi bên") + numf("structureCount", "Giữ số lần phá gần nhất")
             + head("Thanh khoản") + tog("sweeps", "Quét thanh khoản") + numf("sweepCount", "Giữ số lần quét gần nhất")
+            + this.liqIctFields()
             + head("DM (nến mạnh không râu)") + `<label class="fr"><input type="checkbox" data-dm ${showInd.dm ? "checked" : ""}><span>Hiện DM</span></label>`
             + numf("dmBody", "Nến khoẻ: thân ≥ × ATR(14) (0 = mọi cây)", 0.1) + numf("dmWick", "Coi là không râu khi râu ≤ % cả cây (0 = không râu)", 0.5)
             + numf("dmCount", "Số đường DM gần nhất") + tog("dmUntilBroken", "Dừng đường ở nến cắt qua (tắt = kéo tới nến hiện tại)")
@@ -9389,6 +9390,7 @@
           if (box) box.onchange = () => { showInd.smt = box.checked; store.set("aurum.ind", JSON.stringify(showInd)); this.loadCmp(); };
           const dm = panel.querySelector("[data-dm]");
           if (dm) dm.onchange = () => { showInd.dm = dm.checked; store.set("aurum.ind", JSON.stringify(showInd)); this.computeICT(); this.redraw(); };
+          this.bindLiqIct(panel);
         },
         onReset: () => {
           if (!confirm("Đặt lại mọi cài đặt chỉ báo về mặc định?")) return;
@@ -9976,6 +9978,35 @@
       this.redraw();
     },
 
+    /** Buyside / Sellside liquidity inside the ICT settings: the switch and the main options of the "Vùng thanh
+     *  khoản" indicator (its own settings, kept in liqCfg; the full list stays in its own sheet). */
+    liqIctFields() {
+      if (!window.LIQ || !this.liqCfg) return "";
+      const k = fieldKit(this.liqCfg);
+      // data-lp, not data-p: the ICT sheet binds data-p into the ICT settings; these go to liqCfg (bindLiqIct).
+      const f = (html) => html.replace(/data-p=/g, "data-lp=");
+      return k.head("Buyside / Sellside (BSL / SSL)")
+        + `<label class="fr"><input type="checkbox" data-liq ${showInd.liq ? "checked" : ""}><span>Hiện vùng thanh khoản Buyside (BSL, trên các đỉnh) / Sellside (SSL, dưới các đáy)</span></label>`
+        + k.note("Nơi stop nằm chờ: trên đỉnh là Buyside (BSL — lệnh mua dừng lỗ / mua phá đỉnh), dưới đáy là Sellside (SSL). Các mức gần nhau gộp thành một vùng và chấm điểm: đỉnh / đáy bằng nhau, swing H1 / H4, đỉnh / đáy ngày (PDH / PDL), tuần, phiên Á / London / New York, khối lượng lớn, lâu chưa bị quét, số tròn. Từ " + this.liqCfg.strong + " điểm là MẠNH. Bị lấy: ✓ quét (đóng lại, có thể đảo chiều) hoặc ✕ phá (đi tiếp).")
+        + f(k.tog("showMedium", "Hiện cả vùng vừa (tắt = chỉ vùng MẠNH)") + k.tog("labels", "Nhãn BSL / SSL ở mép phải") + k.tog("panel", "Bảng BSL / SSL gần nhất (góc trái trên)")
+          + k.numf("strong", "Điểm tối thiểu vùng MẠNH") + k.numf("range", "Chỉ hiện vùng cách giá trong (× biên độ ngày)", 0.5) + k.numf("showTaken", "Giữ vùng vừa bị lấy gần nhất")
+          + k.color("bsl", "Màu Buyside (BSL)") + k.color("ssl", "Màu Sellside (SSL)"))
+        + '<button type="button" class="btn btn-ghost btn-small" data-liqmore>⚙ Thêm cài đặt BSL / SSL (yếu tố tính điểm, swing, dung sai)…</button>';
+    },
+
+    bindLiqIct(panel) {
+      const on = panel.querySelector("[data-liq]");
+      if (on) on.onchange = () => { showInd.liq = on.checked; store.set("aurum.ind", JSON.stringify(showInd)); this.computeICT(); this.redraw(); };
+      const inputs = [...panel.querySelectorAll("[data-lp]")];
+      if (inputs.length) {
+        inputs.forEach((i) => { i.dataset.p = i.dataset.lp; });
+        // bindPanel looks inside a root: give it only these inputs.
+        this.bindPanel({ querySelectorAll: () => inputs }, this.liqCfg, () => this.saveLiq());
+      }
+      const more = panel.querySelector("[data-liqmore]");
+      if (more) more.onclick = () => this.liqSettingsSheet();
+    },
+
     liqSettingsSheet() {
       if (!window.LIQ) return;
       sheet.close();
@@ -9983,7 +10014,7 @@
         const cfg = this.liqCfg;
         const { tog, numf, color, head, note } = fieldKit(cfg);
         if (tab === "style") return head("Màu") + color("bsl", "Thanh khoản trên (BSL)") + color("ssl", "Thanh khoản dưới (SSL)");
-        return `<label class="toggle"><span>Bật Vùng thanh khoản</span><span class="switch"><input type="checkbox" data-liq ${showInd.liq ? "checked" : ""}><span></span></span></label>`
+        return `<label class="toggle"><span>Bật vùng thanh khoản Buyside / Sellside</span><span class="switch"><input type="checkbox" data-liq ${showInd.liq ? "checked" : ""}><span></span></span></label>`
           + note("Vùng thanh khoản = nơi stop nằm chờ: trên các đỉnh (BSL) và dưới các đáy (SSL). Các mức gần nhau (trong khoảng dung sai theo ATR) gộp thành một vùng rồi được chấm điểm: đỉnh / đáy bằng nhau +2 (3 lần +3), swing H1 +1 / H4 +2, đỉnh / đáy ngày trước +2, tuần trước +3, đỉnh / đáy phiên Á / London / New York +1 (2 phiên +2), nến khối lượng lớn +1, hơn 1 ngày chưa bị quét +1, số tròn +1. Từ 5 điểm là MẠNH, 3–4 là vừa.")
           + head("Phân loại") + numf("strong", "Điểm tối thiểu vùng MẠNH") + numf("medium", "Điểm tối thiểu vùng vừa") + tog("showMedium", "Hiện vùng vừa")
           + numf("swingLen", "Độ dài swing (nến mỗi bên)") + numf("tolAtr", "Dung sai gộp mức (× ATR)", 0.05) + numf("range", "Chỉ hiện vùng cách giá trong (× biên độ ngày)", 0.5) + numf("showTaken", "Giữ vùng vừa bị lấy gần nhất")
@@ -9992,7 +10023,7 @@
           + note("Kiểm tra trên vàng khung 5m (tháng 4–6 | 7–11/2026): vùng MẠNH không bị giá chạm tới nhiều hơn vùng vừa hay yếu ở cùng khoảng cách, nhưng khi bị quét thì đóng lại ngay nhiều hơn (39% | 40%, so với vừa 32% | 33%, yếu 36% | 30%). Đây là bản đồ nơi stop nằm, không phải tín hiệu vào lệnh.")
           + head("Khác") + tog("labels", "Nhãn ở mép phải") + tog("panel", "Bảng vùng gần nhất (góc trái trên)");
       };
-      const open = () => this.openPanel("Vùng thanh khoản", [["inputs", "Các đầu vào"], ["style", "Định dạng"]], render, {
+      const open = () => this.openPanel("Buyside / Sellside (BSL / SSL)", [["inputs", "Các đầu vào"], ["style", "Định dạng"]], render, {
         root: this.liqCfg,
         onChange: () => this.saveLiq(),
         afterDraw: (panel) => {
