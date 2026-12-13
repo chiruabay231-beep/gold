@@ -1037,6 +1037,82 @@
       return { x: bx, y: by, w: tw + pad * 2, h: th + pad * 2 };
     }
 
+    /** A curve's text written along it, letter by letter (left to right whatever way it was drawn), at its
+     *  left end, middle or right end and over, on or under it as the "Văn bản" options say; longer text runs on
+     *  past the ends along their direction. Returns the curve as points with their distance along it, the stretch
+     *  the text covers (so a curve with text ON it can leave a gap there) and the painting, done after the curve. */
+    curveText(g, d, a, k, c) {
+      // The curve sampled, with arc length.
+      const N = 64, poly = [];
+      let s = 0;
+      for (let i = 0; i <= N; i++) {
+        const t = i / N, u = 1 - t;
+        const x = u * u * a[0] + 2 * u * t * k[0] + t * t * c[0], y = u * u * a[1] + 2 * u * t * k[1] + t * t * c[1];
+        if (i) s += Math.hypot(x - poly[i - 1].x, y - poly[i - 1].y);
+        poly.push({ x, y, s });
+      }
+      const len = s;
+      if (len < 4) return null;
+      // Read left to right: walk from the left end.
+      const rev = a[0] > c[0], at = (v) => (rev ? len - v : v);
+      /** Point and direction (reading way) at distance v from the reading start; straight on past the ends. */
+      const pos = (v) => {
+        const sv = Math.max(0, Math.min(len, at(v)));
+        let i = 1;
+        while (i < N && poly[i].s < sv) i++;
+        const p = poly[i - 1], q = poly[i], f = q.s > p.s ? (sv - p.s) / (q.s - p.s) : 0;
+        let dx = q.x - p.x, dy = q.y - p.y;
+        if (rev) { dx = -dx; dy = -dy; }
+        const ang = Math.atan2(dy, dx), x = p.x + (q.x - p.x) * f, y = p.y + (q.y - p.y) * f;
+        const over = v < 0 ? v : v > len ? v - len : 0;
+        return { x: x + Math.cos(ang) * over, y: y + Math.sin(ang) * over, ang };
+      };
+      g.save();
+      g.font = this.font(d);
+      const size = d.fontSize || 12, lh = Math.round(size * 1.3), pad = d.textBg || d.textBorder ? 4 : 0;
+      const rows = String(d.text).split("\n").filter((r) => r.length);
+      if (!rows.length) { g.restore(); return null; }
+      const widths = rows.map((r) => g.measureText(r).width), tw = Math.max(...widths);
+      g.restore();
+      // Where each row starts along the curve, and how far off it (negative = above).
+      const startOf = (w) => (d.textH === "left" ? 4 : d.textH === "right" ? len - 4 - w : (len - w) / 2);
+      const n = rows.length, gapPx = 4 + pad;
+      const offOf = (i) => (d.textV === "bottom" ? gapPx + size / 2 + i * lh
+        : d.textV === "middle" ? (i - (n - 1) / 2) * lh
+          : -(gapPx + size / 2) - (n - 1 - i) * lh);
+      const s0 = startOf(tw), from = at(Math.max(0, s0 - 6)), to = at(Math.min(len, s0 + tw + 6));
+      return {
+        poly,
+        from: d.textV === "middle" ? Math.min(from, to) : Infinity,
+        to: d.textV === "middle" ? Math.max(from, to) : -Infinity,
+        draw: () => {
+          g.save();
+          g.setLineDash([]);
+          g.font = this.font(d); g.textAlign = "center"; g.textBaseline = "middle";
+          rows.forEach((row, i) => {
+            const off = offOf(i);
+            let v = startOf(widths[i]);
+            const glyphs = [...row].map((ch) => {
+              const cw = g.measureText(ch).width, m = pos(v + cw / 2);
+              v += cw;
+              // Off the curve along its normal (left of the reading way is up).
+              return { ch, cw, x: m.x - Math.sin(m.ang) * off, y: m.y + Math.cos(m.ang) * off, ang: m.ang };
+            });
+            if (d.textBg || d.textBorder) {
+              glyphs.forEach((q) => {
+                g.save(); g.translate(q.x, q.y); g.rotate(q.ang);
+                if (d.textBg) { g.fillStyle = d.textBgColor; g.fillRect(-q.cw / 2 - 0.6, -size / 2 - pad, q.cw + 1.2, size + pad * 2); }
+                g.restore();
+              });
+            }
+            g.fillStyle = d.textColor || d.color;
+            glyphs.forEach((q) => { g.save(); g.translate(q.x, q.y); g.rotate(q.ang); g.fillText(q.ch, 0, 0.5); g.restore(); });
+          });
+          g.restore();
+        },
+      };
+    }
+
     /** A line width of at least one device pixel, in whole device pixels (a 0.5px line on a normal
      * screen was a blurred half pixel). */
     lw(width) {
@@ -1178,8 +1254,20 @@
           g.lineCap = "round";
           if (pts.length < 3) { lineTo(pts); break; }
           const k = curveCtrl(pts[0], pts[1], pts[2]);
-          g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); g.quadraticCurveTo(k[0], k[1], pts[2][0], pts[2][1]); g.stroke();
-          caption(Math.min(pts[0][0], pts[2][0]), Math.min(pts[0][1], pts[1][1], pts[2][1]), Math.max(pts[0][0], pts[2][0]), Math.max(pts[0][1], pts[1][1], pts[2][1]));
+          // The text bends along the curve; on it ("giữa"), the curve is left out where the text sits.
+          const cut = d.text ? this.curveText(g, d, pts[0], k, pts[2]) : null;
+          if (!cut) { g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); g.quadraticCurveTo(k[0], k[1], pts[2][0], pts[2][1]); g.stroke(); }
+          else {
+            g.beginPath();
+            let on = false;
+            cut.poly.forEach((q) => {
+              const out = q.s < cut.from || q.s > cut.to;
+              if (out && !on) g.moveTo(q.x, q.y); else if (out) g.lineTo(q.x, q.y);
+              on = out;
+            });
+            g.stroke();
+            cut.draw();
+          }
           break;
         }
         case "elliottImpulse": case "elliottCorrection": case "headShoulders": case "trianglePattern": {
