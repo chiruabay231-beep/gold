@@ -505,13 +505,13 @@
     if (show.dm) out.dms = strongCandles(c, cfg);
     const ck = clock(c, cfg.timeZone);
     if (show.daily && cfg.daily && sec < 86400) out.levels.push(...dailyLevels(c, ck, cfg));
-    if (!show.killzones) return out;
-    periodLevels(c, ck, sec, cfg, out);
     // The trading day: from dayOpenHour in the indicator's zone (18:00 New York = gold's open, summer time followed).
     const zone = cfg.timeZone, openSec = (cfg.dayOpenHour != null ? +cfg.dayOpenHour : 18) * 3600;
     const tradeDay = (t) => Math.floor((t + offsetSeconds(t, zone) - openSec) / 86400);
     out.dayOpens = [];
-    if (cfg.dayOpenLines && sec < 86400) {
+    // Their own switch ("dayopen"): they stay when the Killzones are turned off.
+    const dayLines = show.dayopen !== false;
+    if (dayLines && cfg.dayOpenLines && sec < 86400) {
       let prev = tradeDay(c[0].time);
       for (let i = 1; i < n; i++) {
         const d = tradeDay(c[i].time);
@@ -519,13 +519,15 @@
         prev = d;
       }
     }
-    if (cfg.nextDay && sec < 86400) {
+    if (dayLines && cfg.nextDay && sec < 86400) {
       // The next trading day: its start (dayOpenHour there) and its place right of the last bar.
       const tl = c[n - 1].time, day = tradeDay(tl) + 1;
       let t = day * 86400 + openSec - offsetSeconds(tl, zone);
       t = day * 86400 + openSec - offsetSeconds(t, zone);
       out.nextDay = { time: t, index: n - 1 + (t - tl) / sec };
     }
+    if (!show.killzones) return out;
+    periodLevels(c, ck, sec, cfg, out);
     if (cfg.weekFvg && sec < 86400) {
       const m1 = extra.m1 && extra.m1.length ? extra.m1 : sec === 60 ? c : null;
       if (m1) out.weekFvgs = mondayFvgs(c, cfg, m1);

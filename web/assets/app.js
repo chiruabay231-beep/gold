@@ -256,6 +256,7 @@
 
   const IND = [
     ["killzones", "ICT Killzones (phiên, đỉnh đáy phiên, giá mở cửa)"],
+    ["dayopen", "Đường dọc mở phiên ngày (giờ VN) và đếm ngược ngày mới"],
     ["daily", "Đỉnh đáy từng ngày"],
     ["fvg", "FVG & Volume Imbalance"],
     ["mss", "MSS (đổi cấu trúc)"],
