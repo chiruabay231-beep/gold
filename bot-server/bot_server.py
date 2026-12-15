@@ -35,7 +35,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "11.1"
+VERSION = "11.2"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -407,14 +407,35 @@ class Mt5:
 
     # Other names of the same market at other brokers.
     ALIASES = {"XAUUSD": ("GOLD", "XAUUSD", "XAU", "GOLDSPOT"), "XAGUSD": ("SILVER", "XAGUSD", "XAG"),
-               "USTEC": ("NAS100", "US100", "NDX100", "USTEC", "USTECH", "USTECH100", "NASDAQ", "NASDAQ100", "NDX", "NQ100", "TECH100", "NAS"),
-               "US30": ("DJ30", "WS30", "DOW30", "US30", "DJI30", "DOW", "DOWJONES", "DJ"), "US500": ("SPX500", "SP500", "US500", "SPX", "USSPX500", "SPX500USD"),
+               "USTEC": ("NAS100", "US100", "NDX100", "USTEC", "USTECH", "USTECH100", "NASDAQ", "NASDAQ100", "NDX", "NQ100", "TECH100", "NAS", "NQ", "NACUSD", "NASUSD"),
+               "US30": ("DJ30", "WS30", "DOW30", "US30", "DJI30", "DOW", "DOWJONES", "DJ"), "US500": ("SPX500", "SP500", "US500", "SPX", "USSPX500", "SPX500USD", "ES", "SPXUSD", "SPCUSD"),
                "USOIL": ("WTI", "XTIUSD", "USOIL", "CRUDE", "CRUDEOIL", "USOUSD", "OIL", "CL"), "UKOIL": ("BRENT", "XBRUSD", "UKOIL", "UKOUSD"),
                "BTCUSD": ("BTCUSD", "BITCOIN", "BTC"), "ETHUSD": ("ETHUSD", "ETHEREUM", "ETH")}
     # Words in a symbol's description when its name says nothing (a broker's own naming).
     KEYWORDS = {"XAUUSD": ("gold",), "XAGUSD": ("silver",), "USTEC": ("nasdaq", "us tech", "tech 100", "us 100"),
                 "US30": ("dow jones", "wall street", "us 30"), "US500": ("s&p", "sp 500", "us 500"),
                 "USOIL": ("wti", "crude"), "UKOIL": ("brent",), "BTCUSD": ("bitcoin",), "ETHUSD": ("ethereum",)}
+
+    # The market each one is compared with for SMT (silver for gold, S&P 500 for Nasdaq, ETH for BTC…).
+    SMT_MARKETS = {"XAUUSD": "XAGUSD", "XAGUSD": "XAUUSD", "USTEC": "US500", "US500": "USTEC", "US30": "US500",
+                   "BTCUSD": "ETHUSD", "ETHUSD": "BTCUSD", "USOIL": "UKOIL", "UKOIL": "USOIL"}
+
+    @classmethod
+    def market_of(cls, mt5, name):
+        """Which market an account's symbol is (XAUUSD, USTEC…): by its name, else by its description."""
+        base, n = base_symbol(name), cls._norm(name)
+        for k, names in cls.ALIASES.items():
+            if base == k or n == k or base in names or n in names:
+                return k
+        for k, names in cls.ALIASES.items():
+            if any(len(w) >= 5 and n.startswith(w) and len(n) - len(w) <= 4 for w in (k,) + names):
+                return k
+        info = mt5.symbol_info(name)
+        desc = (getattr(info, "description", "") or "").lower() if info is not None else ""
+        for k, words in cls.KEYWORDS.items():
+            if any(w in desc for w in words):
+                return k
+        return None
 
     @staticmethod
     def _norm(name):
@@ -1319,6 +1340,18 @@ class Mt5Account:
             Mt5.connected = False
         self.server.log("🔒 Đã đăng xuất MT5 và xoá mật khẩu đã lưu")
         return {"ok": True, "connected": False}
+
+    def smt_pair(self, symbol):
+        """The account's own symbol to compare `symbol` with for SMT (UZO's names as much as Exness'), or None."""
+        with Mt5.lock:
+            mt5 = self._mt5()
+            main = Mt5.find_symbol(mt5, symbol) or symbol
+            market = Mt5.market_of(mt5, main)
+            want = Mt5.SMT_MARKETS.get(market)
+            pair = Mt5.find_symbol(mt5, want) if want else None
+            if pair == main:
+                pair = None
+            return {"ok": True, "symbol": main, "market": market, "pairMarket": want, "pair": pair}
 
     def symbols(self, query, limit=150):
         with Mt5.lock:
@@ -6953,7 +6986,10 @@ def make_handler(server):
                         symbol = server.members.chart_symbol()
                         if (params.get("symbol") or [""])[0] == "compare":
                             # The SMT pair of the second chart: silver for gold, S&P 500 for Nasdaq, ETH for BTC…
-                            symbol = smt_pair(symbol)
+                            try:
+                                symbol = server.mt5_account.smt_pair(symbol).get("pair") or smt_pair(symbol)
+                            except Exception:
+                                symbol = smt_pair(symbol)
                         data = server.mt5_account.candles(symbol, (params.get("interval") or ["1m"])[0],
                                                           min(int((params.get("count") or ["500"])[0]), 1000),
                                                           (params.get("before") or [None])[0])
@@ -7000,6 +7036,8 @@ def make_handler(server):
                     return self._send(200, server.mt5_account.accounts())
                 if path == "/drawings":
                     return self._send(200, drawings_get((params.get("symbol") or [""])[0]))
+                if path == "/mt5/smtpair":
+                    return self._send(200, server.mt5_account.smt_pair((params.get("symbol") or [""])[0]))
                 if path == "/mt5/symbols":
                     return self._send(200, server.mt5_account.symbols((params.get("q") or [""])[0], limit))
                 if path == "/copy/status":

@@ -9548,7 +9548,7 @@
             + numf("dmBody", "Nến khoẻ: thân ≥ × ATR(14) (0 = mọi cây)", 0.1) + numf("dmWick", "Coi là không râu khi râu ≤ % cả cây (0 = không râu)", 0.5)
             + numf("dmCount", "Số đường DM gần nhất") + tog("dmUntilBroken", "Dừng đường ở nến cắt qua (tắt = kéo tới nến hiện tại)")
             + head("SMT") + `<label class="fr"><input type="checkbox" data-smt ${showInd.smt ? "checked" : ""}><span>Hiện SMT khi mở 2 biểu đồ (nút ▥)</span></label>`
-            + (this.owner ? `<div class="fr"><span class="grow">Mã so sánh</span>${text("smtSymbol", "lb")}<span class="muted small">riêng cho ${esc(this.symbol || "")} · trống = tự động (${esc(smtPair(this.symbol) || "—")})</span></div>` : "")
+            + (this.owner ? `<div class="fr"><span class="grow">Mã so sánh</span>${text("smtSymbol", "lb")}<span class="muted small">riêng cho ${esc(this.symbol || "")} · trống = tự động (${esc(this.autoPair(this.symbol) || smtPair(this.symbol) || "—")})</span></div>` : "")
             + note("SMT so đỉnh với đỉnh, đáy với đáy của 2 mã. Mã chạy ngược chiều (DXY) được tự nhận biết: khi đó đỉnh vàng so với đáy DXY.") + numf("smtSwing", "Swing: số nến mỗi bên (lớn hơn = ít SMT, chỉ đỉnh/đáy chính)") + numf("smtLookback", "Hai đỉnh/đáy cách tối đa (nến)") + numf("smtCount", "Giữ SMT gần nhất")
             + head("Macros") + tog("macros", "Hiện macros")
             + cfg.macroList.map((m, i) => `<div class="fr">${chk(`macroList.${i}.on`)}${sw(`macroList.${i}.color`)}${text(`macroList.${i}.name`)}${time(`macroList.${i}.start`)}<span class="to">—</span>${time(`macroList.${i}.end`)}</div>`).join("")
@@ -11814,14 +11814,35 @@
     cmpSymbol() {
       const sym = this.owner ? this.symbol || "XAUUSD" : $("chartSymbol").textContent || "XAUUSD";
       const own = this.owner && this.ictCfg && this.ictCfg.smtFor ? this.ictCfg.smtFor[sym] : "";
-      return own || smtPair(sym) || sym;
+      return own || this.autoPair(sym) || smtPair(sym) || sym;
+    },
+
+    /** The pair the server found in this account (UZO: NACUSD ↔ ES, XAUUSD ↔ XAGUSD…), once known. */
+    autoPair(sym) {
+      const k = `${this.tabsAcct || ""}|${sym}`;
+      return this.owner && this.smtAuto ? this.smtAuto[k] || "" : "";
+    },
+
+    /** Asks the server (11.2+) which of the account's symbols to compare `sym` with; once per account and symbol. */
+    async findPair(sym) {
+      if (!this.owner || !sym) return;
+      this.smtAuto = this.smtAuto || {};
+      const k = `${this.tabsAcct || ""}|${sym}`;
+      if (k in this.smtAuto) return;
+      try {
+        const r = await this.call(`/mt5/smtpair?symbol=${encodeURIComponent(sym)}`);
+        this.smtAuto[k] = (r && r.pair) || "";
+      } catch (e) {
+        // An older server (404) or no MT5: the usual pair by name, asked again later.
+        if (e && e.status === 404) this.smtAuto[k] = "";
+      }
     },
 
     /** The comparison market picked by hand for one chart symbol only (another symbol keeps its own pair). */
     setCmpFor(main, cmp) {
       const cfg = this.ictCfg;
       cfg.smtFor = Object.assign({}, cfg.smtFor || {});
-      if (cmp && cmp !== smtPair(main)) cfg.smtFor[main] = cmp; else delete cfg.smtFor[main];
+      if (cmp && cmp !== (this.autoPair(main) || smtPair(main))) cfg.smtFor[main] = cmp; else delete cfg.smtFor[main];
       cfg.smtSymbol = cfg.smtFor[main] || "";
       this.lastSmtSymbol = cfg.smtSymbol;
       this.saveIct();
@@ -12123,6 +12144,8 @@
       if (this.cmpFeed) { this.cmpFeed.close(); this.cmpFeed = null; }
       if (!show2 && !this.smtWanted()) { this.cmpBars = []; this.cmpView = null; this.computeSMT(); return; }
       const token = (this.cmpToken = (this.cmpToken || 0) + 1);
+      if (this.owner && this.source === "exness") await this.findPair(this.symbol);
+      if (token !== this.cmpToken) return;
       let name = this.cmpSymbol(), digits = 2, live = false, quote = {}, bars = [], feed = null;
       if (isSecTF(this.interval) && !this.cmpSecMT5()) {
         // Second bars of the related market from Binance as well (a member, or a server without MT5 second bars).
