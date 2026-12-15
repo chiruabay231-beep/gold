@@ -192,6 +192,7 @@ struct PropSettingsSheet: View {
     @State private var basis: String
     @State private var maxMode: String
     @State private var dayStart: String
+    @State private var hwm: String
 
     init(prop: PropState, onSave: @escaping ([String: Any]) -> Void) {
         self.prop = prop
@@ -203,6 +204,7 @@ struct PropSettingsSheet: View {
         _basis = State(initialValue: prop.basis ?? "max")
         _maxMode = State(initialValue: prop.maxMode ?? "static")
         _dayStart = State(initialValue: prop.dayStart?.equity.map { String(format: "%g", $0) } ?? "")
+        _hwm = State(initialValue: prop.peak.map { String(format: "%.2f", $0) } ?? "")
     }
 
     var body: some View {
@@ -236,6 +238,7 @@ struct PropSettingsSheet: View {
                     }
                     TextField("Equity đầu ngày hôm nay ($) — trống: server tự ghi", text: $dayStart).keyboardType(.decimalPad)
                     if prop.trailing {
+                        TextField("Đỉnh equity (HWM, $)", text: $hwm).keyboardType(.decimalPad)
                         Button("Tính lại đỉnh") {
                             onSave(["resetPeak": true])
                             dismiss()
@@ -259,6 +262,9 @@ struct PropSettingsSheet: View {
                         if let v = Double(size.replacingOccurrences(of: ",", with: ".")) { body["size"] = v }
                         if let v = Double(daily.replacingOccurrences(of: ",", with: ".")) { body["dailyPct"] = v }
                         if let v = Double(maxLoss.replacingOccurrences(of: ",", with: ".")) { body["maxPct"] = v }
+                        if prop.trailing, let v = Double(hwm.replacingOccurrences(of: ",", with: ".")), abs(v - (prop.peak ?? 0)) >= 0.005 {
+                            body["peak"] = v
+                        }
                         let was = prop.dayStart?.equity.map { String(format: "%g", $0) } ?? ""
                         let typed = dayStart.trimmingCharacters(in: .whitespaces)
                         if typed != was {

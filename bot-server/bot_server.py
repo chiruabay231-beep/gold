@@ -35,7 +35,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "11.4"
+VERSION = "11.5"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -921,11 +921,19 @@ class Mt5Account:
 
     def _watch_prop_day(self):
         """At the MT5 server's midnight: the prop account's start-of-day equity, read here even with no app or
-        web open (the fund's daily loss is measured from it). Called with Mt5.lock held."""
+        web open (the fund's daily loss is measured from it); and every few seconds its highest equity for a
+        trailing max loss, so a peak while nothing is open still raises the floor. Called with Mt5.lock held."""
         a = Mt5.module.account_info()
         c = a and (self.cfg.get("prop") or {}).get(str(a.login))
         if not c or not c.get("enabled"):
             return
+        if c.get("maxMode") in ("trailing", "trailing-open"):
+            top = max(float(a.equity or 0), float(a.balance or 0))
+            if top > float(c.get("peak") or 0) + 0.005:
+                c["peak"] = round(top, 2)
+                if time.time() - getattr(self, "_prop_peak_saved", 0) > 60:
+                    self._prop_peak_saved = time.time()
+                    self.server.save_config()
         day0 = int((now() + Mt5.offset_seconds) // 86400) * 86400
         if (c.get("day") or {}).get("d") != day0:
             self.prop()
@@ -1295,6 +1303,8 @@ class Mt5Account:
                 c["maxMode"] = body["maxMode"]
             if body.get("resetPeak"):
                 c.pop("peak", None)
+            if body.get("peak") not in (None, ""):
+                c["peak"] = round(max(0.0, float(body["peak"])), 2)  # the fund's high-water mark, typed in
             if "dayStart" in body:
                 # Today's start-of-day equity as the fund's dashboard shows it ("" / null: read by the server again).
                 srv_now = now() + Mt5.offset_seconds

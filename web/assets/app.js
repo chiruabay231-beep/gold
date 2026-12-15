@@ -2672,6 +2672,7 @@
         </div>
         <div class="fields three">
           <label>Equity đầu ngày hôm nay ($)<input id="pfDayStart" inputmode="decimal" placeholder="server tự ghi lúc qua ngày" value="${p.dayStart && p.dayStart.equity != null ? p.dayStart.equity : ""}"></label>
+          ${/^trailing/.test(p.maxMode || "") ? `<label>Đỉnh equity (HWM, $)<input id="pfHwm" inputmode="decimal" value="${p.peak ?? ""}"></label>` : ""}
         </div>
         <div class="row-btns"><button class="btn btn-gold" id="pfSave" type="button">Lưu</button>
           ${/^trailing/.test(p.maxMode || "") ? '<button class="btn btn-ghost btn-small" id="pfPeak" type="button">Tính lại đỉnh</button>' : ""}
@@ -2686,10 +2687,13 @@
     /** The start-of-day equity typed in the settings, sent only when changed ("" : the server's own again). */
     propDayStartBody(p) {
       const raw = $("pfDayStart").value.trim(), was = p.dayStart && p.dayStart.equity != null ? String(p.dayStart.equity) : "";
-      if (raw === was) return {};
-      if (raw === "") return { dayStart: null };
+      const out = {};
+      const hwm = $("pfHwm"), h = hwm ? num(hwm.value.replace(/\s/g, "").replace(",", ".")) : null;
+      if (h != null && Math.abs(h - (p.peak ?? 0)) >= 0.005) out.peak = h;
+      if (raw === was) return out;
+      if (raw === "") return { ...out, dayStart: null };
       const v = num(raw.replace(/\s/g, "").replace(",", "."));
-      return v == null ? {} : { dayStart: v };
+      return v == null ? out : { ...out, dayStart: v };
     },
 
     /** "Mục tiêu ngày": the server's day target / lock (server 10.5+). */
