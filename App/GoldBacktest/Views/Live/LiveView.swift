@@ -358,11 +358,19 @@ struct LiveView: View {
     private var tradeBar: some View {
         VStack(spacing: 4) {
             // A prop account on an MT5 chart: what is left before its daily and overall loss limits.
-            if tradesMT5, let prop = mt5.prop, prop.enabled { PropChip(prop: prop) }
+            if tradesMT5, let prop = mt5.prop, prop.enabled { PropChip(prop: prop.live(equity: liveMT5Equity)) }
             if tradesMT5, let day = mt5.dayLock, day.isLocked || (day.target ?? 0) > 0 { DayLockChip(state: day) }
             TradeBar(bid: liveQuote.bid, ask: liveQuote.ask, decimals: currentDecimals, lots: $defaultLots,
                      onSell: { marketOrder(.short) }, onBuy: { marketOrder(.long) },
                      onTicket: { side in openTicket(side: side, kind: .market) })
+        }
+    }
+
+    /// The MT5 account's equity at this chart's live price (its positions on this symbol moved with the tick).
+    private var liveMT5Equity: Double? {
+        guard let state = mt5.state, let equity = state.equity else { return nil }
+        return equity + state.positions.reduce(0) {
+            $0 + ($1.symbol == market.symbol ? $1.liveProfit(bid: liveQuote.bid, ask: liveQuote.ask) - $1.profit : 0)
         }
     }
 

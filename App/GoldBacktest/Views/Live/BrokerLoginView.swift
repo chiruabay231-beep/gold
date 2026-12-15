@@ -69,7 +69,10 @@ struct BrokerTradeView: View {
                 if let prop = mt5.prop {
                     Section {
                         if prop.enabled {
-                            PropLimitsCard(prop: prop) { body in Task { await mt5.savePropSettings(body) } }
+                            // With every tick: the equity moved by the live price.
+                            PropLimitsCard(prop: prop.live(equity: state.equity.map { eq in eq + state.positions.reduce(0) { sum, p in sum + liveProfit(p) - p.profit } })) { body in
+                                Task { await mt5.savePropSettings(body) }
+                            }
                         } else {
                             Button("🏦 Đây là tài khoản quỹ: hiện lỗ ngày / lỗ tối đa") {
                                 Task { await mt5.savePropSettings(["enabled": true, "preset": "custom"]) }

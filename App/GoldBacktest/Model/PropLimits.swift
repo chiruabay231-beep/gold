@@ -48,6 +48,26 @@ struct PropState: Decodable, Equatable {
         return min(100, maxUsed / limit * 100)
     }
 
+    /// The limits at the live equity (the account read every 2 s, moved by the live price), between the
+    /// server's reads of the limits every 10 s: what follows the equity is worked out here.
+    func live(equity eq: Double?) -> PropState {
+        guard let eq, let was = equity else { return self }
+        var p = self
+        p.equity = eq
+        if let f = dailyFloor { p.dailyRoom = eq - f }
+        if let b = dailyBase { p.dailyUsed = max(0, b - eq) }
+        if trailing, let top = peak ?? size, let limit = maxLimit {
+            let high = max(top, eq)
+            p.peak = high
+            p.maxFloor = high - limit
+        }
+        if let f = p.maxFloor { p.maxRoom = eq - f }
+        if maxDrawn != nil, let top = p.peak ?? size { p.maxDrawn = max(0, top - eq) }
+        if let t = todayPL { p.todayPL = t + eq - was }
+        if let s = size { p.totalPL = eq - s }
+        return p
+    }
+
     static func level(_ pct: Double) -> Color { pct >= 80 ? .red : pct >= 50 ? .orange : .green }
     static func money(_ v: Double?) -> String {
         guard let v else { return "–" }

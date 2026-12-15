@@ -2570,24 +2570,20 @@
         return;
       }
       const pr = (p.presets || {})[p.preset] || {};
-      const dailyUsedPct = p.dailyLimit ? Math.min(100, Math.max(0, p.dailyUsed / p.dailyLimit * 100)) : 0;
-      const trailing = p.maxMode === "trailing";
-      const maxUsed = p.maxDrawn != null ? p.maxDrawn : Math.max(0, p.size - p.equity), maxUsedPct = p.maxLimit ? Math.min(100, maxUsed / p.maxLimit * 100) : 0;
-      const lvl = (pct) => (pct >= 80 ? "bad" : pct >= 50 ? "warn" : "ok");
       const hh = Math.floor((p.resetIn || 0) / 3600), mm = Math.floor(((p.resetIn || 0) % 3600) / 60);
-      const bar = (label, used, limit, pct, room, floor) => `<div class="prop-row">
-          <div class="prop-top"><b>${label}</b><span class="prop-room ${lvl(pct)}">còn ${m(room)}</span></div>
-          <div class="prop-bar"><i class="${lvl(pct)}" style="width:${pct.toFixed(1)}%"></i></div>
-          <div class="muted small">đã dùng ${m(used)} / ${m(limit)} (${pct.toFixed(0)}%) · equity không được xuống dưới <b>${m(floor)}</b></div></div>`;
+      const bar = (k) => `<div class="prop-row" data-prop="${k}">
+          <div class="prop-top"><b class="pl-label"></b><span class="prop-room"></span></div>
+          <div class="prop-bar"><i></i></div>
+          <div class="muted small pl-used"></div></div>`;
       box.hidden = false;
       box.innerHTML = `<div class="panel-head"><h3>🏦 Giới hạn quỹ · ${esc(pr.name || "Tự đặt")}</h3><button class="btn btn-ghost btn-small" id="propSet" type="button">⚙ Cài đặt</button></div>
-        ${bar(`Lỗ trong ngày (${p.dailyPct}%)`, p.dailyUsed, p.dailyLimit, dailyUsedPct, p.dailyRoom, p.dailyFloor)}
-        ${bar(trailing ? `Lỗ tối đa (${p.maxPct}% vốn ${m(p.size)}, trailing từ đỉnh ${m(p.peak)})` : `Lỗ tối đa (${p.maxPct}% vốn ${m(p.size)})`, maxUsed, p.maxLimit, maxUsedPct, p.maxRoom, p.maxFloor)}
+        ${bar("daily")}
+        ${bar("max")}
         <div class="stats prop-stats">
-          <div class="stat"><span>Hôm nay (cả lệnh đang mở)</span><b class="${p.todayPL >= 0 ? "pos" : "neg"}">${sg(p.todayPL)}</b></div>
+          <div class="stat"><span>Hôm nay (cả lệnh đang mở)</span><b id="propToday"></b></div>
           <div class="stat"><span>Hôm nay đã chốt</span><b class="${p.todayClosed >= 0 ? "pos" : "neg"}">${sg(p.todayClosed)}</b></div>
           <div class="stat"><span>Hoa hồng / swap hôm nay</span><b>${m(p.todayComm)} / ${m(p.todaySwap)}</b></div>
-          <div class="stat"><span>Từ đầu (equity − vốn)</span><b class="${p.totalPL >= 0 ? "pos" : "neg"}">${sg(p.totalPL)}</b></div>
+          <div class="stat"><span>Từ đầu (equity − vốn)</span><b id="propTotal"></b></div>
           <div class="stat"><span>Đã chốt từ đầu (gồm phí)</span><b class="${p.totalClosed >= 0 ? "pos" : "neg"}">${sg(p.totalClosed)}</b></div>
           <div class="stat"><span>Tổng hoa hồng / swap</span><b>${m(p.totalComm)} / ${m(p.totalSwap)}</b></div>
         </div>
@@ -2595,6 +2591,61 @@
           ${esc(pr.note || "")} Số liệu để tham khảo: quy định chính thức của quỹ là chuẩn.</p>
         <div id="propForm" hidden></div>`;
       $("propSet").onclick = () => { const f = $("propForm"); f.hidden = !f.hidden; if (!f.hidden) this.propForm(); };
+      this.propTick(true);
+    },
+
+    /** The MT5 account's equity now: the last account read (every 2 s) moved by the live price of its positions. */
+    liveEquity() {
+      const t = this.account;
+      if (!t || t.equity == null || this.replay) return null;
+      const read = this.positions.reduce((a, p) => a + (p.profit || 0), 0);
+      return t.equity + (this.floating() - read);
+    },
+
+    /** The fund limits at that equity (the server reads them every 10 s): what follows the equity, here. */
+    propLive(p) {
+      const eq = this.liveEquity();
+      const q = Object.assign({}, p);
+      if (eq == null || p.equity == null) return q;
+      q.equity = eq;
+      if (p.dailyFloor != null) q.dailyRoom = eq - p.dailyFloor;
+      if (p.dailyBase != null) q.dailyUsed = Math.max(0, p.dailyBase - eq);
+      if (p.maxMode === "trailing" && p.maxLimit != null) { q.peak = Math.max(p.peak ?? p.size, eq); q.maxFloor = q.peak - p.maxLimit; }
+      if (q.maxFloor != null) q.maxRoom = eq - q.maxFloor;
+      if (p.maxDrawn != null) q.maxDrawn = Math.max(0, (q.peak ?? p.size) - eq);
+      if (p.todayPL != null) q.todayPL = p.todayPL + eq - p.equity;
+      if (p.size != null) q.totalPL = eq - p.size;
+      return q;
+    },
+
+    /** The limits' numbers with each tick (a few times a second), without rebuilding the panel. */
+    propTick(now) {
+      const p = this.prop, box = $("propPanel");
+      if (!p || !p.enabled || !box || box.hidden) return;
+      if (!now && performance.now() - (this.propTickAt || 0) < 200) return;
+      this.propTickAt = performance.now();
+      const q = this.propLive(p);
+      const m = (v) => (v == null ? "–" : (v < 0 ? "−" : "") + Math.abs(v).toFixed(2) + "$");
+      const sg = (v) => (v == null ? "–" : (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2) + "$");
+      const lvl = (pct) => (pct >= 80 ? "bad" : pct >= 50 ? "warn" : "ok");
+      const dailyPct = q.dailyLimit ? Math.min(100, Math.max(0, q.dailyUsed / q.dailyLimit * 100)) : 0;
+      const maxUsed = q.maxDrawn != null ? q.maxDrawn : Math.max(0, q.size - q.equity), maxPct = q.maxLimit ? Math.min(100, maxUsed / q.maxLimit * 100) : 0;
+      const set = (k, label, used, limit, pct, room, floor) => {
+        const row = box.querySelector(`[data-prop="${k}"]`);
+        if (!row) return;
+        row.querySelector(".pl-label").textContent = label;
+        const r = row.querySelector(".prop-room");
+        r.textContent = "còn " + m(room); r.className = "prop-room " + lvl(pct);
+        const i = row.querySelector(".prop-bar i");
+        i.className = lvl(pct); i.style.width = pct.toFixed(1) + "%";
+        row.querySelector(".pl-used").innerHTML = `đã dùng ${m(used)} / ${m(limit)} (${pct.toFixed(0)}%) · equity không được xuống dưới <b>${m(floor)}</b>`;
+      };
+      set("daily", `Lỗ trong ngày (${q.dailyPct}%)`, q.dailyUsed, q.dailyLimit, dailyPct, q.dailyRoom, q.dailyFloor);
+      set("max", q.maxMode === "trailing" ? `Lỗ tối đa (${q.maxPct}% vốn ${m(q.size)}, trailing từ đỉnh ${m(q.peak)})` : `Lỗ tối đa (${q.maxPct}% vốn ${m(q.size)})`,
+        maxUsed, q.maxLimit, maxPct, q.maxRoom, q.maxFloor);
+      const today = $("propToday"), total = $("propTotal");
+      if (today) { today.textContent = sg(q.todayPL); today.className = q.todayPL >= 0 ? "pos" : "neg"; }
+      if (total) { total.textContent = sg(q.totalPL); total.className = q.totalPL >= 0 ? "pos" : "neg"; }
     },
 
     propForm() {
@@ -2679,6 +2730,7 @@
       this.watchTrades(t);
       if (this.selected && !this.findSelected()) this.selected = null;
       this.lastTrading = t;
+      this.propTick(true);
       $("whoName").textContent = "Chủ máy chủ";
       $("whoRole").style.cursor = "pointer";
       $("whoRole").title = "Đổi / đăng nhập tài khoản MT5";
@@ -2712,6 +2764,7 @@
       if (!b) return this.renderPill(this.floating());
       const v = this.floating();
       b.textContent = signed(v); b.className = v >= 0 ? "pos" : "neg";
+      this.propTick();
     },
 
     /** The pill floats where it was dragged to (anywhere on the page), or sits on the chart. */
