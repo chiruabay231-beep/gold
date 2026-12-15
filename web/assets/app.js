@@ -6507,9 +6507,11 @@
       let failure = null;
       try {
         if (this.owner) await this.ownerSymbol();
+        // This symbol and timeframe seen a moment ago: its bars at once, the ones since then fetched right after.
+        const cached = replayTime == null ? this.cachedBars() : null;
         // A symbol just added to MT5 has no bars until the terminal fetches its history: ask again a few times.
-        let data = null, bars = [], lastHole = null;
-        for (let attempt = 0; attempt < (this.owner ? 4 : 1); attempt++) {
+        let data = cached ? cached.data : null, bars = cached ? cached.bars : [], lastHole = null;
+        for (let attempt = 0; !cached && attempt < (this.owner ? 4 : 1); attempt++) {
           if (attempt) {
             $("chartSource").textContent = `· đang tải nến ${this.symbol} từ MT5…`;
             await new Promise((r) => setTimeout(r, lastHole ? 700 : 1200));
@@ -6561,10 +6563,18 @@
           this.showFresh(bars);
           this.computeICT();
         }
-        this.setQuote(data);
-        this.lastPollAt = Date.now();
+        if (cached) {
+          this.setQuote({});
+          this.lastPollAt = cached.at;
+          this.pollBars(token);
+        } else {
+          this.setQuote(data);
+          this.lastPollAt = Date.now();
+          this.keepBars(data);
+        }
         this.pollTimer = setInterval(() => this.pollBars(token), 2000);
         this.startTicks(token);
+        this.prefetchSoon(token);
       } catch (e) {
         if (token !== this.loadToken) return;
         this.replayLoading = null;
@@ -6663,6 +6673,54 @@
     },
 
     // The newest bars every 2 seconds (MT5 has no public stream).
+    /* ----- bars kept per symbol / timeframe: a timeframe seen in the last half hour opens at once ----- */
+
+    barKey(tf) { return `${this.owner ? (this.tabsAcct || "") + "|" + this.symbol : "member"}|${tf || this.interval}`; },
+
+    cachedBars() {
+      if (this.replay || isSecTF(this.interval) || !this.barCache) return null;
+      const c = this.barCache.get(this.barKey());
+      if (!c || Date.now() - c.at > 30 * 60000 || c.bars.length < 5 || c.want < Math.min(this.historyCount(), 3000)) return null;
+      // How late it is: more bars missing than a poll fetches → the whole load.
+      if ((Date.now() - c.at) / 1000 / (TF_SECONDS[this.interval] || 60) > 600) return null;
+      return c;
+    },
+
+    keepBars(data, tf, bars, at) {
+      if (isSecTF(tf || this.interval)) return;
+      if (!this.barCache) this.barCache = new Map();
+      const key = this.barKey(tf);
+      this.barCache.delete(key);
+      this.barCache.set(key, { bars: bars || this.bars, data: { symbol: data.symbol, digits: data.digits, contractSize: data.contractSize },
+        at: at || Date.now(), want: tf ? this.historyCount() : this.historyCount() });
+      // The 16 seen last.
+      while (this.barCache.size > 16) this.barCache.delete(this.barCache.keys().next().value);
+    },
+
+    /** A few seconds after a chart loads: the other timeframes of the row fetched quietly, one by one, so
+     *  a tap on one opens it at once. */
+    prefetchSoon(token) {
+      clearTimeout(this.prefetchTimer);
+      if (this.replay) return;
+      this.prefetchTimer = setTimeout(async () => {
+        const count = this.historyCount();
+        for (const tf of this.tfFavs()) {
+          if (token !== this.loadToken || this.replay || document.hidden) return;
+          if (isSecTF(tf) || tf === this.interval) continue;
+          const c = this.barCache && this.barCache.get(this.barKey(tf));
+          if (c && Date.now() - c.at < 10 * 60000) continue;
+          const path = this.owner ? `/mt5/candles?symbol=${encodeURIComponent(this.symbol)}&interval=${tf}&count=${count}` : `/member/candles?interval=${tf}&count=${count}`;
+          try {
+            const data = await this.call(path);
+            if (token !== this.loadToken) return;
+            const bars = this.toBars(data.candles || []);
+            if (bars.length >= 5 && (!this.owner || !data.symbol || data.symbol === this.symbol)) this.keepBars(data, tf, bars);
+          } catch { return; }
+          await new Promise((r) => setTimeout(r, 300));
+        }
+      }, 2500);
+    },
+
     async pollBars(token) {
       // A replay window in the past: today's bars would land after a hole (they come back on leaving replay).
       if (this.polling || this.replayGap) return;
@@ -6677,6 +6735,8 @@
         let data = await this.call(this.exnessPath(count));
         this.lastPollAt = nowMs;
         if (token !== this.loadToken) return;
+        const kept = this.barCache && this.barCache.get(this.barKey());
+        if (kept) { kept.bars = this.bars; kept.at = nowMs; }
         let fresh = this.toBars(data.candles || []);
         // The newest bars do not follow on from the chart's last one (stale history at the start):
         // fetch every bar in between once, or reload when that is too many.
