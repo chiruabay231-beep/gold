@@ -35,7 +35,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "11.2"
+VERSION = "11.3"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -421,16 +421,32 @@ class Mt5:
                    "BTCUSD": "ETHUSD", "ETHUSD": "BTCUSD", "USOIL": "UKOIL", "UKOIL": "USOIL"}
 
     @classmethod
+    def _fits(cls, r, market, alias):
+        """Whether a symbol found by name really is that market: never a share / ETF (UZO's "ES" is the
+        Eversource stock, not the S&P 500), and a short name (ES, NQ, CL…) only with a description that agrees."""
+        if r is None:
+            return True
+        path, desc = (getattr(r, "path", "") or "").lower(), (getattr(r, "description", "") or "").lower()
+        if re.search(r"stock|share|equit|etf", path):
+            return False
+        if len(alias) <= 3 and desc and market in cls.KEYWORDS and not any(w in desc for w in cls.KEYWORDS[market]):
+            return False
+        return True
+
+    @classmethod
     def market_of(cls, mt5, name):
         """Which market an account's symbol is (XAUUSD, USTEC…): by its name, else by its description."""
         base, n = base_symbol(name), cls._norm(name)
-        for k, names in cls.ALIASES.items():
-            if base == k or n == k or base in names or n in names:
-                return k
-        for k, names in cls.ALIASES.items():
-            if any(len(w) >= 5 and n.startswith(w) and len(n) - len(w) <= 4 for w in (k,) + names):
-                return k
         info = mt5.symbol_info(name)
+        for k, names in cls.ALIASES.items():
+            hit = next((w for w in (base, n) if w == k or w in names), None)
+            if hit and cls._fits(info, k, hit):
+                return k
+        for k, names in cls.ALIASES.items():
+            if any(len(w) >= 5 and n.startswith(w) and len(n) - len(w) <= 4 for w in (k,) + names) and cls._fits(info, k, n):
+                return k
+        if info is not None and re.search(r"stock|share|equit|etf", (getattr(info, "path", "") or "").lower()):
+            return None
         desc = (getattr(info, "description", "") or "").lower() if info is not None else ""
         for k, words in cls.KEYWORDS.items():
             if any(w in desc for w in words):
@@ -464,6 +480,8 @@ class Mt5:
             def rank(r):
                 """How well a name fits: 0 the name itself, 1 with a short suffix (m, .r, .cash, _x…), else None."""
                 b, n = base_symbol(r.name), cls._norm(r.name)
+                if (b in wanted or n in wanted) and market and not cls._fits(r, market, b if b in wanted else n):
+                    return None
                 if b in wanted or n in wanted:
                     return 0
                 for w in sorted(wanted, key=len, reverse=True):
@@ -477,7 +495,7 @@ class Mt5:
             if not hits and market:
                 # The broker names it its own way: its description says which market it is (Nasdaq 100, Gold…).
                 hits = [(2, r) for r in rows if any(w in (r.description or "").lower() for w in cls.KEYWORDS.get(market, ()))
-                        and getattr(r, "trade_mode", 4) != 0]
+                        and getattr(r, "trade_mode", 4) != 0 and cls._fits(r, market, "")]
             # The closest name, Market Watch first, the base name itself, then the shortest.
             hits.sort(key=lambda kr: (kr[0], not kr[1].visible, base_symbol(kr[1].name) != base, len(kr[1].name), kr[1].name))
             found = hits[0][1].name if hits else None
