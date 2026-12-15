@@ -35,7 +35,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "10.7"
+VERSION = "10.8"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -933,14 +933,17 @@ class Mt5Account:
                     except RuntimeError as e:
                         raise ValueError(str(e))
             mt5 = Mt5.module
+            before = mt5.account_info()
             ok = False
             for srv in candidates:
                 if mt5.login(login, password=password, server=srv):
                     ok, server = True, srv
                     break
             if not ok:
+                err = mt5.last_error()
                 tried = f" (đã thử: {', '.join(candidates)})" if not str(body.get("server", "")).strip() else ""
-                raise ValueError(f"Đăng nhập thất bại ({mt5.last_error()}){tried}. Kiểm tra số tài khoản, mật khẩu (mật khẩu chính), server.{hint}")
+                back = self._fall_back(mt5, before, login)
+                raise ValueError(f"Đăng nhập thất bại ({err}){tried}. Kiểm tra số tài khoản, mật khẩu (mật khẩu chính), server.{hint}{back}")
             cfg = dict(self.cfg, login=login, password=password, server=server)
             if body.get("remember", True):
                 self.cfg.update(login=login, password=password, server=server)
@@ -956,6 +959,41 @@ class Mt5Account:
                 self.server.log("⚠️ Algo Trading trong MT5 đang tắt: bật nút Algo Trading trên VPS để đặt lệnh")
         self.server.log(f"🔑 Đăng nhập MT5 #{login} ({server})")
         return self.status()
+
+    def _fall_back(self, mt5, before, failed):
+        """After a login that failed (MT5 is then left with no account, so no prices): back onto the account it
+        had before, else a saved one (Exness first), so the chart keeps running on the broker's own price.
+        Returns the words for the error message."""
+        a = mt5.account_info()
+        if a is not None and before is not None and a.login == before.login and mt5.terminal_info() is not None \
+                and mt5.terminal_info().connected:
+            return f" MT5 vẫn ở tài khoản #{a.login} ({a.server}): giá vẫn chạy."
+        tries = []
+        if before is not None and int(before.login) != int(failed):
+            # The terminal's own saved password first, then the one kept here.
+            tries.append((int(before.login), before.server, None))
+            saved = next((x for x in self._accounts() if int(x.get("login") or 0) == int(before.login) and x.get("password")), None)
+            if saved:
+                tries.append((int(before.login), before.server, saved["password"]))
+        if self.cfg.get("login") and int(self.cfg["login"]) != int(failed) and self.cfg.get("password"):
+            tries.append((int(self.cfg["login"]), str(self.cfg.get("server", "")), str(self.cfg["password"])))
+        rest = [x for x in self._accounts() if x.get("password") and int(x.get("login") or 0) != int(failed)]
+        rest.sort(key=lambda x: "exness" not in str(x.get("server", "")).lower())
+        tries += [(int(x["login"]), str(x.get("server", "")), str(x["password"])) for x in rest[:3]]
+        seen = set()
+        for lg, srv, pw in tries:
+            if (lg, srv, pw) in seen:
+                continue
+            seen.add((lg, srv, pw))
+            try:
+                done = mt5.login(lg, server=srv) if pw is None else mt5.login(lg, password=pw, server=srv)
+            except Exception:  # noqa: one that fails must not hide the real error
+                done = False
+            if done:
+                Mt5.connected = True
+                self.server.log(f"↩️ Đăng nhập #{failed} thất bại: quay lại #{lg} ({srv}) để giá vẫn chạy")
+                return f" Đã quay lại tài khoản #{lg} ({srv}) để giá vẫn chạy."
+        return " MT5 chưa có tài khoản nào đăng nhập: biểu đồ tạm lấy giá Binance."
 
     # Servers worth trying when none is typed (the MT5 on the VPS must know them).
     KNOWN_SERVERS = ("EZSquare-Server", "FivePercentOnline-Real")

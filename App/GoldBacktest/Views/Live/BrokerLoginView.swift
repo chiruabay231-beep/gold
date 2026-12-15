@@ -606,6 +606,9 @@ struct BrokerLoginView: View {
             await mt5.refresh()
         } catch {
             statusError = error.localizedDescription
+            // The VPS (10.8+) goes back onto the account it had, so prices keep running: show which one.
+            if let now = try? await client.mt5Status() { status = now }
+            await mt5.refresh()
         }
     }
 

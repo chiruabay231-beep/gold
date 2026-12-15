@@ -5864,6 +5864,8 @@
         const r = await act(e.currentTarget, () => this.call("/mt5/login", { server, login, password, remember: $("mtRemember").checked }));
         if (r && r.server) toast(`Server: ${r.server}`);
         $("mtPass").value = "";
+        // Failed: the server went back onto the account before (10.8+), so the chart reloads on its price.
+        if (!r) { this.loadCandles(); return; }
         after(r, `Đã đăng nhập #${login}`);
       };
       const out = $("mtOut");
@@ -6813,6 +6815,22 @@
         this.setQuote({});
       };
       this.socket = ws;
+      // The owner's chart went to Binance because MT5 gave no bars (no account logged in, a login that failed…):
+      // back to MT5's own price as soon as it has bars again.
+      clearInterval(this.mt5Retry);
+      if (this.owner) {
+        const token = this.loadToken;
+        this.mt5Retry = setInterval(async () => {
+          if (token !== this.loadToken || this.source !== "binance") { clearInterval(this.mt5Retry); return; }
+          try {
+            const d = await this.call(this.exnessPath(10));
+            if (token !== this.loadToken || (d.candles || []).length < 5) return;
+            clearInterval(this.mt5Retry);
+            toast("MT5 có giá lại: biểu đồ chuyển về giá MT5");
+            this.loadCandles();
+          } catch { /* still none */ }
+        }, 20000);
+      }
     },
 
     /* ----- price lines: positions, orders, the pending draft, signals ----- */
