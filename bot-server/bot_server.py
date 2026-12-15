@@ -35,7 +35,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "11.0"
+VERSION = "11.1"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -824,12 +824,19 @@ PROP_PRESETS = {
                    "note": "Lỗ ngày 5% (tính từ số lớn hơn của balance / equity đầu ngày theo giờ máy chủ MT5) — chạm là MẤT tài khoản; lỗ tối đa 10% vốn ban đầu."},
     "the5ers-hg": {"name": "The5ers Hyper Growth", "dailyPct": 3.0, "maxPct": 6.0, "basis": "max", "maxMode": "static",
                    "note": "Lỗ ngày 3% — chạm là tạm dừng tới ngày sau; lỗ tối đa 6% vốn ban đầu."},
-    # UZO (its programs as listed by fundedtrading.com, Dec 2026): a 3 % daily loss and a TRAILING overall loss of 6 %
-    # (5 % on some), measured from the account's highest point. Check the program bought in the UZO dashboard.
-    "uzo": {"name": "UZO · lỗ ngày 3%, tối đa 6% (trailing)", "dailyPct": 3.0, "maxPct": 6.0, "basis": "max", "maxMode": "trailing",
-            "note": "UZO: lỗ ngày 3%, lỗ tối đa 6% kéo theo đỉnh (trailing — mức sàn đi lên theo đỉnh cao nhất của tài khoản). Một số chương trình UZO là 5%: chọn \"UZO · … 5%\". Kiểm tra lại trong trang quản lý UZO."},
-    "uzo-5": {"name": "UZO · lỗ ngày 3%, tối đa 5% (trailing)", "dailyPct": 3.0, "maxPct": 5.0, "basis": "max", "maxMode": "trailing",
-              "note": "UZO: lỗ ngày 3%, lỗ tối đa 5% kéo theo đỉnh (trailing). Kiểm tra lại trong trang quản lý UZO."},
+    # UZO's CFD programmes (MT5), from UZO's own "Loss limits" table (Dec 2026). "trailing" = a LOCKING trail: the floor
+    # rises with the account's highest point until it reaches the starting balance, then stays there; "trailing-open"
+    # never locks. Two Step's maximum is not listed here: set it by hand ("Tự đặt").
+    "uzo": {"name": "UZO One Step · ngày 3%, tối đa 6% (trailing khoá)", "dailyPct": 3.0, "maxPct": 6.0, "basis": "max", "maxMode": "trailing",
+            "note": "UZO One Step (cũng đúng cho One Step Flex / One Step Pro / Two Step Flex): lỗ ngày 3%; lỗ tối đa 6% trailing KHOÁ — mức sàn đi lên theo đỉnh cao nhất tới vốn ban đầu thì dừng ở đó. Flex / Pro chọn bản \"Static\" thì đặt \"Vốn ban đầu (cố định)\". Lỗ một lệnh tối đa: One Step 3%, One Step Flex / Pro 1.5%, Two Step Flex 3% (funded)."},
+    "uzo-5": {"name": "UZO Instant · ngày 3%, tối đa 5% (trailing khoá)", "dailyPct": 3.0, "maxPct": 5.0, "basis": "max", "maxMode": "trailing",
+              "note": "UZO Instant: lỗ ngày 3%, lỗ tối đa 5% trailing khoá (dừng ở vốn ban đầu), lỗ một lệnh tối đa 2%."},
+    "uzo-ipro": {"name": "UZO Instant Pro · ngày 4%, tối đa 6% (trailing khoá)", "dailyPct": 4.0, "maxPct": 6.0, "basis": "max", "maxMode": "trailing",
+                 "note": "UZO Instant Pro: lỗ ngày 4%, lỗ tối đa 6% trailing khoá (dừng ở vốn ban đầu), lỗ một lệnh tối đa 2%."},
+    "uzo-iflex": {"name": "UZO Instant Flex · ngày 2%, tối đa 3% (trailing khoá)", "dailyPct": 2.0, "maxPct": 3.0, "basis": "max", "maxMode": "trailing",
+                  "note": "UZO Instant Flex: lỗ ngày 2%, lỗ tối đa 3% trailing khoá ở vốn ban đầu, lỗ một lệnh tối đa 1.5%."},
+    "uzo-24h": {"name": "UZO Instant 24h · ngày 2%, tối đa 3% (trailing không khoá)", "dailyPct": 2.0, "maxPct": 3.0, "basis": "max", "maxMode": "trailing-open",
+                "note": "UZO Instant 24h: lỗ ngày 2%, lỗ tối đa 3% trailing KHÔNG khoá (sàn luôn cách đỉnh 3%), lỗ một lệnh tối đa 1%."},
     "custom": {"name": "Tự đặt", "dailyPct": 5.0, "maxPct": 10.0, "basis": "max", "maxMode": "static", "note": "Đặt theo quy định quỹ của bạn."},
 }
 
@@ -1129,11 +1136,12 @@ class Mt5Account:
             base = size if basis == "initial" else start_bal if basis == "balance" or start_eq is None else max(start_bal, start_eq)
             daily_floor = base - base * daily_pct / 100
             eq = a.equity
-            # The overall loss: from the starting balance ("static"), or "trailing" — from the account's highest
-            # point (closed balance in the history, and balance / equity seen here), the floor rising with it.
+            # The overall loss: from the starting balance ("static"), or trailing — from the account's highest
+            # point (closed balance in the history, and balance / equity seen here), the floor rising with it:
+            # "trailing" locks it at the starting balance once it gets there, "trailing-open" never does.
             mode = c.get("maxMode", "static")
             peak = size
-            if mode == "trailing":
+            if mode in ("trailing", "trailing-open"):
                 peak = max(size, float(c.get("peak") or 0), getattr(self, "_prop_peak", 0) or 0, a.balance, eq)
                 if peak > float(c.get("peak") or 0) + 0.005:
                     c["peak"] = round(peak, 2)
@@ -1141,13 +1149,17 @@ class Mt5Account:
                         self._prop_peak_saved = time.time()
                         self.server.save_config()
             max_floor = peak - size * max_pct / 100
+            if mode == "trailing":
+                max_floor = min(max_floor, size)
+            max_limit = size * max_pct / 100
             out = dict(base_out, enabled=True, preset=c.get("preset", "custom"), size=size, dailyPct=daily_pct, maxPct=max_pct,
                        basis=basis, balance=a.balance, equity=eq, floating=round(eq - a.balance, 2),
                        dayStart={"balance": start_bal, "equity": start_eq, "approx": start_eq is None},
                        dailyBase=round(base, 2), dailyFloor=round(daily_floor, 2), dailyRoom=round(eq - daily_floor, 2),
                        dailyLimit=round(base * daily_pct / 100, 2), dailyUsed=round(max(0.0, base - eq), 2),
                        maxFloor=round(max_floor, 2), maxRoom=round(eq - max_floor, 2), maxLimit=round(size * max_pct / 100, 2),
-                       maxMode=mode, peak=round(peak, 2), maxDrawn=round(max(0.0, peak - eq), 2),
+                       maxMode=mode, peak=round(peak, 2), maxDrawn=round(max(0.0, max_limit - (eq - max_floor)), 2),
+                       maxLocked=mode == "trailing" and max_floor >= size - 0.005,
                        todayPL=round(eq - start_bal, 2), todayClosed=round(today["pl"], 2), todayComm=round(today["comm"], 2),
                        todaySwap=round(today["swap"], 2), totalPL=round(eq - size, 2), totalClosed=round(allt["pl"], 2),
                        totalComm=round(allt["comm"], 2), totalSwap=round(allt["swap"], 2),
@@ -1224,7 +1236,7 @@ class Mt5Account:
                     c[k] = max(0.0, float(body[k]))
             if body.get("basis") in ("max", "balance", "initial"):
                 c["basis"] = body["basis"]
-            if body.get("maxMode") in ("static", "trailing"):
+            if body.get("maxMode") in ("static", "trailing", "trailing-open"):
                 c["maxMode"] = body["maxMode"]
             if body.get("resetPeak"):
                 c.pop("peak", None)

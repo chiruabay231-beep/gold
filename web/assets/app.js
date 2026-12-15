@@ -2610,9 +2610,14 @@
       q.equity = eq;
       if (p.dailyFloor != null) q.dailyRoom = eq - p.dailyFloor;
       if (p.dailyBase != null) q.dailyUsed = Math.max(0, p.dailyBase - eq);
-      if (p.maxMode === "trailing" && p.maxLimit != null) { q.peak = Math.max(p.peak ?? p.size, eq); q.maxFloor = q.peak - p.maxLimit; }
+      // Trailing: the floor follows the highest point; "trailing" (locking) stops it at the starting balance.
+      if ((p.maxMode === "trailing" || p.maxMode === "trailing-open") && p.maxLimit != null) {
+        q.peak = Math.max(p.peak ?? p.size, eq);
+        q.maxFloor = q.peak - p.maxLimit;
+        if (p.maxMode === "trailing" && p.size != null) { q.maxFloor = Math.min(q.maxFloor, p.size); q.maxLocked = q.maxFloor >= p.size - 0.005; }
+      }
       if (q.maxFloor != null) q.maxRoom = eq - q.maxFloor;
-      if (p.maxDrawn != null) q.maxDrawn = Math.max(0, (q.peak ?? p.size) - eq);
+      if (p.maxDrawn != null && p.maxLimit != null && q.maxRoom != null) q.maxDrawn = Math.max(0, p.maxLimit - q.maxRoom);
       if (p.todayPL != null) q.todayPL = p.todayPL + eq - p.equity;
       if (p.size != null) q.totalPL = eq - p.size;
       return q;
@@ -2641,7 +2646,9 @@
         row.querySelector(".pl-used").innerHTML = `đã dùng ${m(used)} / ${m(limit)} (${pct.toFixed(0)}%) · equity không được xuống dưới <b>${m(floor)}</b>`;
       };
       set("daily", `Lỗ trong ngày (${q.dailyPct}%)`, q.dailyUsed, q.dailyLimit, dailyPct, q.dailyRoom, q.dailyFloor);
-      set("max", q.maxMode === "trailing" ? `Lỗ tối đa (${q.maxPct}% vốn ${m(q.size)}, trailing từ đỉnh ${m(q.peak)})` : `Lỗ tối đa (${q.maxPct}% vốn ${m(q.size)})`,
+      const maxLabel = q.maxMode === "trailing" ? (q.maxLocked ? `Lỗ tối đa (${q.maxPct}% vốn ${m(q.size)}, trailing đã khoá ở vốn ban đầu)` : `Lỗ tối đa (${q.maxPct}% vốn ${m(q.size)}, trailing khoá từ đỉnh ${m(q.peak)})`)
+        : q.maxMode === "trailing-open" ? `Lỗ tối đa (${q.maxPct}% vốn ${m(q.size)}, trailing không khoá từ đỉnh ${m(q.peak)})` : `Lỗ tối đa (${q.maxPct}% vốn ${m(q.size)})`;
+      set("max", maxLabel,
         maxUsed, q.maxLimit, maxPct, q.maxRoom, q.maxFloor);
       const today = $("propToday"), total = $("propTotal");
       if (today) { today.textContent = sg(q.todayPL); today.className = q.todayPL >= 0 ? "pos" : "neg"; }
@@ -2659,10 +2666,10 @@
         <div class="fields three">
           <label>Lỗ ngày tối đa (%)<input id="pfDaily" inputmode="decimal" value="${p.dailyPct ?? ""}"></label>
           <label>Lỗ tối đa (%)<input id="pfMax" inputmode="decimal" value="${p.maxPct ?? ""}"></label>
-          <label>Lỗ tối đa tính từ<select id="pfMode">${[["static", "Vốn ban đầu (cố định)"], ["trailing", "Đỉnh cao nhất (trailing)"]].map(([k, n]) => `<option value="${k}" ${(p.maxMode || "static") === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+          <label>Lỗ tối đa tính từ<select id="pfMode">${[["static", "Vốn ban đầu (cố định)"], ["trailing", "Đỉnh cao nhất, khoá ở vốn ban đầu (locking trail)"], ["trailing-open", "Đỉnh cao nhất, không khoá"]].map(([k, n]) => `<option value="${k}" ${(p.maxMode || "static") === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
         </div>
         <div class="row-btns"><button class="btn btn-gold" id="pfSave" type="button">Lưu</button>
-          ${p.maxMode === "trailing" ? '<button class="btn btn-ghost btn-small" id="pfPeak" type="button">Tính lại đỉnh</button>' : ""}
+          ${/^trailing/.test(p.maxMode || "") ? '<button class="btn btn-ghost btn-small" id="pfPeak" type="button">Tính lại đỉnh</button>' : ""}
           <button class="btn btn-ghost btn-small" id="pfOff" type="button">Không phải tài khoản quỹ (ẩn)</button></div>`;
       $("pfPreset").onchange = (e) => this.propSave(null, { preset: e.target.value });
       $("pfSave").onclick = (e) => this.propSave(e.currentTarget, { size: num($("pfSize").value), dailyPct: num($("pfDaily").value), maxPct: num($("pfMax").value), basis: $("pfBasis").value, maxMode: $("pfMode").value });

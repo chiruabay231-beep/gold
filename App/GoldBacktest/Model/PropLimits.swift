@@ -42,7 +42,18 @@ struct PropState: Decodable, Equatable {
         return min(100, max(0, (dailyUsed ?? 0) / limit * 100))
     }
     var maxUsed: Double { maxDrawn ?? max(0, (size ?? 0) - (equity ?? 0)) }
-    var trailing: Bool { maxMode == "trailing" }
+    var maxLocked: Bool?
+    /// Trailing from the highest point: "trailing" locks at the starting balance (UZO's "locking trail"),
+    /// "trailing-open" never locks (server 11.1+).
+    var trailing: Bool { maxMode == "trailing" || maxMode == "trailing-open" }
+    var maxTitle: String {
+        let base = "Lỗ tối đa (\(PropLimitsCard.pct(maxPct)) vốn \(PropState.money(size))"
+        switch maxMode {
+        case "trailing": return maxLocked == true ? base + ", trailing đã khoá ở vốn ban đầu)" : base + ", trailing khoá từ đỉnh \(PropState.money(peak)))"
+        case "trailing-open": return base + ", trailing không khoá từ đỉnh \(PropState.money(peak)))"
+        default: return base + ")"
+        }
+    }
     var maxUsedPct: Double {
         guard let limit = maxLimit, limit > 0 else { return 0 }
         return min(100, maxUsed / limit * 100)
@@ -60,9 +71,13 @@ struct PropState: Decodable, Equatable {
             let high = max(top, eq)
             p.peak = high
             p.maxFloor = high - limit
+            if maxMode == "trailing", let start = size, let floor = p.maxFloor {
+                p.maxFloor = min(floor, start)
+                p.maxLocked = floor >= start - 0.005
+            }
         }
         if let f = p.maxFloor { p.maxRoom = eq - f }
-        if maxDrawn != nil, let top = p.peak ?? size { p.maxDrawn = max(0, top - eq) }
+        if maxDrawn != nil, let limit = maxLimit, let room = p.maxRoom { p.maxDrawn = max(0, limit - room) }
         if let t = todayPL { p.todayPL = t + eq - was }
         if let s = size { p.totalPL = eq - s }
         return p
@@ -107,8 +122,7 @@ struct PropLimitsCard: View {
             }
             bar("Lỗ trong ngày (\(Self.pct(prop.dailyPct)))", used: prop.dailyUsed ?? 0, limit: prop.dailyLimit,
                 pct: prop.dailyUsedPct, room: prop.dailyRoom, floor: prop.dailyFloor)
-            bar(prop.trailing ? "Lỗ tối đa (\(Self.pct(prop.maxPct)) vốn \(PropState.money(prop.size)), trailing từ đỉnh \(PropState.money(prop.peak)))"
-                : "Lỗ tối đa (\(Self.pct(prop.maxPct)) vốn \(PropState.money(prop.size)))", used: prop.maxUsed, limit: prop.maxLimit,
+            bar(prop.maxTitle, used: prop.maxUsed, limit: prop.maxLimit,
                 pct: prop.maxUsedPct, room: prop.maxRoom, floor: prop.maxFloor)
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
                 row("Hôm nay (cả lệnh đang mở)", PropState.signed(prop.todayPL), prop.todayPL)
@@ -207,7 +221,8 @@ struct PropSettingsSheet: View {
                     }
                     Picker("Lỗ tối đa tính từ", selection: $maxMode) {
                         Text("Vốn ban đầu (cố định)").tag("static")
-                        Text("Đỉnh cao nhất (trailing)").tag("trailing")
+                        Text("Đỉnh cao nhất, khoá ở vốn ban đầu (locking trail)").tag("trailing")
+                        Text("Đỉnh cao nhất, không khoá").tag("trailing-open")
                     }
                     if prop.trailing {
                         Button("Tính lại đỉnh") {
