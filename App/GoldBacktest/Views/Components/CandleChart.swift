@@ -2233,15 +2233,23 @@ struct CandleChart: View {
     /// The draggable price line nearest to `location`, within a finger's reach.
     private func hitPriceLine(at location: CGPoint, layout: Layout) -> ChartPriceLine? {
         let s = scale(layout: layout)
+        let distance = { (line: ChartPriceLine) in abs(s.y(line.price) - location.y) }
+        // The selected order's lines first (entry, SL, TP), a finger's width either side.
+        if let line = priceLines
+            .filter({ line in
+                let group = Self.lineGroup(line.id)
+                return line.draggable && (group == activeLineGroup || Self.alwaysDraggable(group)) && distance(line) < 28
+            })
+            .min(by: { distance($0) < distance($1) }) {
+            return line
+        }
+        // Any other order's SL / TP moves at once, without tapping its entry first (the order is selected as it
+        // moves); a little closer, so a pan starting near a line still pans.
         return priceLines
             .filter { line in
-                let group = Self.lineGroup(line.id)
-                // Only the selected order's lines move (tap its entry first).
-                // A finger's width either side (it was 16 pt: an SL / TP was easy to miss and the chart panned).
-                return line.draggable && (group == activeLineGroup || Self.alwaysDraggable(group))
-                    && abs(s.y(line.price) - location.y) < 28
+                line.draggable && (line.id.hasSuffix("|sl") || line.id.hasSuffix("|tp")) && distance(line) < 20
             }
-            .min { abs(s.y($0.price) - location.y) < abs(s.y($1.price) - location.y) }
+            .min { distance($0) < distance($1) }
     }
 
     /// Index of the selected drawing's handle under `location`.
