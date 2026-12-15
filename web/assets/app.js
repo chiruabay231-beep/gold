@@ -2678,6 +2678,7 @@
       const sym = this.symbol;
       const t = await this.call("/mt5/trading");
       this.account = t;
+      try { if (await this.accountTabs()) { this.htfData = null; this.loadCandles(); } } catch { /* next refresh */ }
       if (!this.propAt || Date.now() - this.propAt > 10000) { this.propAt = Date.now(); this.loadProp(); this.loadDayLock(); }
       this.positions = t.positions || [];
       this.orders = t.orders || [];
@@ -5378,7 +5379,7 @@
       const R = this.btResult;
       if (!R) return;
       this.btView = R;
-      if (this.owner) { this.symbol = R.c.symbol; store.set("aurum.sym", this.symbol); }
+      if (this.owner) { this.symbol = R.c.symbol; this.rememberSymbol(this.symbol); }
       this.interval = R.c.interval; store.set("aurum.tf", this.interval);
       this.setTab("chart");
       this.loadCandles();
@@ -6114,7 +6115,7 @@
       $("swapBtn").onclick = () => {
         if (!this.owner || !this.cmpName || this.source !== "exness") return;
         const main = this.symbol;
-        this.symbol = this.cmpName; store.set("aurum.sym", this.symbol);
+        this.symbol = this.cmpName; this.rememberSymbol(this.symbol);
         this.setCmpFor(this.symbol, main);
         this.selected = null; this.togglePending(false);
         this.loadCandles();
@@ -6250,15 +6251,61 @@
 
     /* ----- symbol tabs: several symbols side by side, one click apart ----- */
 
-    symTabs() {
-      try { const t = JSON.parse(store.get("aurum.symTabs") || "[]"); return Array.isArray(t) ? t.filter((x) => typeof x === "string" && x) : []; } catch { return []; }
+    /* Each MT5 account keeps its own tabs (and the symbol last open): its broker's names only. */
+    acctKey() { const t = this.account || {}; return t.login ? `${t.login}@${t.server || ""}` : ""; },
+
+    symTabsKey() { const k = this.tabsAcct || store.get("aurum.symAcct"); return k ? "aurum.symTabs." + k : "aurum.symTabs"; },
+
+    readTabs(key) {
+      try { const t = JSON.parse(store.get(key) || "null"); return Array.isArray(t) ? t.filter((x) => typeof x === "string" && x) : null; } catch { return null; }
     },
 
-    saveSymTabs(tabs) { store.set("aurum.symTabs", JSON.stringify([...new Set(tabs)].slice(0, 12))); },
+    symTabs() { return this.readTabs(this.symTabsKey()) || []; },
+
+    saveSymTabs(tabs) { store.set(this.symTabsKey(), JSON.stringify([...new Set(tabs)].slice(0, 12))); },
+
+    rememberSymbol(s) {
+      store.set("aurum.sym", s);
+      const k = this.tabsAcct || this.acctKey();
+      if (k) store.set("aurum.sym." + k, s);
+    },
+
+    /** Another account signed in (here, in the app, or by the server's fall-back): its own tabs and symbol.
+     *  The first time on an account, its tabs are those of the old shared list that it has under the same name.
+     *  True when the chart has to load another symbol. */
+    async accountTabs() {
+      const key = this.acctKey();
+      if (!key || key === this.tabsAcct) return false;
+      const same = this.tabsAcct === undefined && store.get("aurum.symAcct") === key;
+      const firstLoad = this.tabsAcct === undefined;
+      this.tabsAcct = key;
+      store.set("aurum.symAcct", key);
+      if (same) { this.renderSymTabs(); return false; }
+      let tabs = this.readTabs("aurum.symTabs." + key);
+      if (!tabs) {
+        const old = this.readTabs("aurum.symTabs") || [];
+        const has = await Promise.all(old.map((s) => this.call(`/mt5/symbols?q=${encodeURIComponent(s)}&limit=50`)
+          .then((r) => ((r && r.symbols) || []).some((x) => x.name === s)).catch(() => false)));
+        if (key !== this.tabsAcct) return false;
+        tabs = old.filter((s, i) => has[i]);
+        store.set("aurum.symTabs." + key, JSON.stringify(tabs.slice(0, 12)));
+      }
+      const saved = store.get("aurum.sym." + key);
+      let want = saved || (tabs.includes(this.symbol) ? this.symbol : tabs[0]) || null;
+      // Page just opened on an account not seen before: the symbol loading stays (the server finds its name).
+      if (firstLoad && !saved && this.symbol) want = this.symbol;
+      if (want === this.symbol) { this.renderSymTabs(); return false; }
+      this.symbol = want;
+      this.selected = null;
+      if (!this.symbol) await this.ownerSymbol();
+      this.rememberSymbol(this.symbol);
+      this.renderSymTabs();
+      return true;
+    },
 
     switchSymbol(symbol) {
       if (!symbol || symbol === this.symbol) { this.renderSymTabs(); return; }
-      this.symbol = symbol; store.set("aurum.sym", symbol);
+      this.symbol = symbol; this.rememberSymbol(symbol);
       this.selected = null;
       if (this.draft) this.togglePending(false);
       this.loadCandles();
@@ -6267,7 +6314,8 @@
     renderSymTabs() {
       const box = $("symTabs");
       if (!box) return;
-      if (!this.owner || !this.symbol) { box.hidden = true; return; }
+      // Until the account is known, no tabs (not another account's).
+      if (!this.owner || !this.symbol || (!this.tabsAcct && !this.account && store.get("aurum.symAcct"))) { box.hidden = true; return; }
       const tabs = this.symTabs();
       if (!tabs.includes(this.symbol)) { tabs.push(this.symbol); this.saveSymTabs(tabs); }
       box.hidden = false;
@@ -6429,7 +6477,15 @@
         if (failure) throw failure;
         this.source = "exness";
         // The account may call the market by another name (XAUUSD ↔ XAUUSDm, GOLD…): the server answers with it.
-        if (data.symbol && data.symbol !== this.symbol) { this.symbol = data.symbol; if (this.owner) store.set("aurum.sym", this.symbol); }
+        if (data.symbol && data.symbol !== this.symbol) {
+          // The tab asked for (NAS100) takes the account's name (USTEC) instead of a second tab.
+          if (this.owner) {
+            const tabs = this.symTabs(), i = tabs.indexOf(this.symbol);
+            if (i >= 0) { tabs[i] = data.symbol; this.saveSymTabs(tabs); }
+          }
+          this.symbol = data.symbol;
+          if (this.owner) this.rememberSymbol(this.symbol);
+        }
         this.digits = data.digits != null ? data.digits : 2;
         if (data.contractSize) (this.contracts = this.contracts || {})[data.symbol || this.symbol] = data.contractSize;
         this.applySeriesFormat();
