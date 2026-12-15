@@ -35,7 +35,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "10.9"
+VERSION = "11.0"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -406,9 +406,20 @@ class Mt5:
     offset_seconds = 0
 
     # Other names of the same market at other brokers.
-    ALIASES = {"XAUUSD": ("GOLD", "XAUUSD"), "XAGUSD": ("SILVER", "XAGUSD"), "USTEC": ("NAS100", "US100", "NDX100", "USTEC"),
-               "US30": ("DJ30", "WS30", "DOW30", "US30"), "US500": ("SPX500", "SP500", "US500"), "USOIL": ("WTI", "XTIUSD", "USOIL"),
-               "UKOIL": ("BRENT", "XBRUSD", "UKOIL"), "BTCUSD": ("BTCUSD", "BITCOIN"), "ETHUSD": ("ETHUSD", "ETHEREUM")}
+    ALIASES = {"XAUUSD": ("GOLD", "XAUUSD", "XAU", "GOLDSPOT"), "XAGUSD": ("SILVER", "XAGUSD", "XAG"),
+               "USTEC": ("NAS100", "US100", "NDX100", "USTEC", "USTECH", "USTECH100", "NASDAQ", "NASDAQ100", "NDX", "NQ100", "TECH100", "NAS"),
+               "US30": ("DJ30", "WS30", "DOW30", "US30", "DJI30", "DOW", "DOWJONES", "DJ"), "US500": ("SPX500", "SP500", "US500", "SPX", "USSPX500", "SPX500USD"),
+               "USOIL": ("WTI", "XTIUSD", "USOIL", "CRUDE", "CRUDEOIL", "USOUSD", "OIL", "CL"), "UKOIL": ("BRENT", "XBRUSD", "UKOIL", "UKOUSD"),
+               "BTCUSD": ("BTCUSD", "BITCOIN", "BTC"), "ETHUSD": ("ETHUSD", "ETHEREUM", "ETH")}
+    # Words in a symbol's description when its name says nothing (a broker's own naming).
+    KEYWORDS = {"XAUUSD": ("gold",), "XAGUSD": ("silver",), "USTEC": ("nasdaq", "us tech", "tech 100", "us 100"),
+                "US30": ("dow jones", "wall street", "us 30"), "US500": ("s&p", "sp 500", "us 500"),
+                "USOIL": ("wti", "crude"), "UKOIL": ("brent",), "BTCUSD": ("bitcoin",), "ETHUSD": ("ethereum",)}
+
+    @staticmethod
+    def _norm(name):
+        """A symbol's name to compare: upper case, prefix marks and separators off (#NAS100.cash → NAS100CASH)."""
+        return re.sub(r"[^A-Z0-9]", "", str(name or "").upper())
     _names = {}
 
     @classmethod
@@ -423,15 +434,32 @@ class Mt5:
         found = symbol if mt5.symbol_info(symbol) is not None else None
         if found is None:
             base = base_symbol(symbol)
-            wanted = {base}
+            wanted, market = {base}, None
             for k, names in cls.ALIASES.items():
                 if base == k or base in names:
-                    wanted.update(names); wanted.add(k)
+                    wanted.update(names); wanted.add(k); market = k
             rows = mt5.symbols_get() or ()
-            hits = [r for r in rows if base_symbol(r.name) in wanted]
-            # Market Watch first, the base name itself, then the shortest.
-            hits.sort(key=lambda r: (not r.visible, base_symbol(r.name) != base, len(r.name), r.name))
-            found = hits[0].name if hits else None
+
+            def rank(r):
+                """How well a name fits: 0 the name itself, 1 with a short suffix (m, .r, .cash, _x…), else None."""
+                b, n = base_symbol(r.name), cls._norm(r.name)
+                if b in wanted or n in wanted:
+                    return 0
+                for w in sorted(wanted, key=len, reverse=True):
+                    # Long enough not to be a guess (NAS, DOW…), and a short tail: NAS100M, US100CASH, XAUUSDPRO.
+                    if len(w) >= 5 and n.startswith(w) and len(n) - len(w) <= 4:
+                        return 1
+                return None
+
+            hits = [(rank(r), r) for r in rows]
+            hits = [(k, r) for k, r in hits if k is not None]
+            if not hits and market:
+                # The broker names it its own way: its description says which market it is (Nasdaq 100, Gold…).
+                hits = [(2, r) for r in rows if any(w in (r.description or "").lower() for w in cls.KEYWORDS.get(market, ()))
+                        and getattr(r, "trade_mode", 4) != 0]
+            # The closest name, Market Watch first, the base name itself, then the shortest.
+            hits.sort(key=lambda kr: (kr[0], not kr[1].visible, base_symbol(kr[1].name) != base, len(kr[1].name), kr[1].name))
+            found = hits[0][1].name if hits else None
         if found is not None:
             mt5.symbol_select(found, True)
             cls._names[key] = found
@@ -1751,8 +1779,8 @@ class Mt5Account:
                 rates = mt5.copy_rates_from(symbol, timeframe, start, count)
             else:
                 rates = mt5.copy_rates_from_pos(symbol, timeframe, 0, count)
-            # A symbol just added to Market Watch has no history until the terminal fetches it.
-            for _ in range(6):
+            # A symbol just added to Market Watch has no history until the terminal fetches it (slower on some brokers).
+            for _ in range(12):
                 if rates is not None and len(rates):
                     break
                 time.sleep(0.5)
