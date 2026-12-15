@@ -2555,12 +2555,11 @@
     },
 
     renderProp() {
-      const box = $("propPanel"), chip = $("propChip"), p = this.prop;
-      if (!box || !chip) return;
+      const box = $("propPanel"), p = this.prop;
+      if (!box) return;
       const m = (v) => (v == null ? "–" : (v < 0 ? "−" : "") + Math.abs(v).toFixed(2) + "$");
       const sg = (v) => (v == null ? "–" : (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2) + "$");
       if (!p || !p.enabled) {
-        chip.hidden = true;
         // Not a known prop account: one line to turn it on (hidden while the form below is not wanted).
         box.hidden = !p;
         if (p) {
@@ -2596,11 +2595,6 @@
           ${esc(pr.note || "")} Số liệu để tham khảo: quy định chính thức của quỹ là chuẩn.</p>
         <div id="propForm" hidden></div>`;
       $("propSet").onclick = () => { const f = $("propForm"); f.hidden = !f.hidden; if (!f.hidden) this.propForm(); };
-      // The chip on the order box: what is left before each limit.
-      const worst = Math.max(dailyUsedPct, maxUsedPct);
-      chip.hidden = false;
-      chip.className = "prop-chip " + lvl(worst);
-      chip.textContent = `🏦 Lỗ ngày còn ${m(p.dailyRoom)} · tối đa còn ${m(p.maxRoom)}`;
     },
 
     propForm() {
