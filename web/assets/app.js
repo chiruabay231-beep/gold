@@ -7361,6 +7361,10 @@
         // A position's entry line is not moved: pulling it down/up sets its SL or TP (by side).
         return field !== "entry" || kind === "ord" || kind === "pos";
       };
+      // Any trade's lines, picked or not: its SL / TP move at once (no need to pick the trade first), and its
+      // entry line takes a tap before a drawing lying over it does (the tap picks the trade).
+      const tradeLine = (key) => !this.replay && this.owner && /^(pos|ord):\d+:(stop|target|entry)$/.test(key);
+      const unpickedEntry = (key) => /:entry$/.test(key) && !draggable(key);
       // While dragging, the price scale holds still so the line stays under the finger.
       const lock = (on) => {
         this.chart.applyOptions({ handleScroll: !on, handleScale: !on });
@@ -7401,7 +7405,10 @@
         // The picked order's SL / TP / entry line first, a finger's width either side: a drawing under it (a zone,
         // a level) no longer takes the press, so the line moves (it was the drawing that got picked before).
         const reach = e.pointerType === "mouse" ? 14 : 26;
-        const near = !(this.drawings && (this.drawings.tool || this.drawings.pending)) ? hit(y, draggable, x, reach) : null;
+        const drawingNow = this.drawings && (this.drawings.tool || this.drawings.pending);
+        const near = !drawingNow ? hit(y, draggable, x, reach) || hit(y, tradeLine, x, e.pointerType === "mouse" ? 10 : 16) : null;
+        // An entry line of a trade not picked: the press is the chart's (a drag pans it), the tap picks the trade.
+        if (near && unpickedEntry(near.key)) { this.renderBoxBar(); return; }
         const r = near ? false : this.drawings ? this.drawings.down(x, y, e) : false;
         // A press elsewhere let the box's drawings go.
         this.renderBoxBar();
@@ -7411,7 +7418,7 @@
           return;
         }
         const w = near || hit(y, draggable, x, reach);
-        if (!w) return;
+        if (!w || unpickedEntry(w.key)) return;
         // Not moved until the finger has gone 8 px up or down: a tap or a shaky press changes nothing.
         this.drag = { key: w.key, price: w.price, start: w.price, base: w.key, pull: /^(pos:\d+|rp:\w+):entry$/.test(w.key), pid: e.pointerId, y0: e.clientY, armed: false };
         lock(true);
@@ -7425,11 +7432,12 @@
         if (this.drawings && this.drawings.pending) { this.drawings.move(x, y, e); return; }
         if (e.pointerType !== "mouse") return;
         // Over the picked order's line: it is what a press takes (see above), so its cursor wins.
-        const overLine = x <= paneWidth() && hit(y, draggable, x, 14);
-        const overDrawing = !overLine && this.drawings && x <= paneWidth() && this.drawings.hitTest(x, y, 8);
+        const overLine = x <= paneWidth() && (hit(y, draggable, x, 14) || hit(y, (k) => tradeLine(k) && !unpickedEntry(k), x, 10));
+        const overEntry = !overLine && x <= paneWidth() && hit(y, tradeLine, x, 10);
+        const overDrawing = !overLine && !overEntry && this.drawings && x <= paneWidth() && this.drawings.hitTest(x, y, 8);
         if (this.drawings) this.drawings.hover(overDrawing ? overDrawing.d.id : null);
         wrap.style.cursor = this.drawings && this.drawings.tool ? "crosshair"
-          : overLine ? "ns-resize" : overDrawing ? "move" : "";
+          : overLine ? "ns-resize" : overEntry ? "pointer" : overDrawing ? "move" : "";
       });
       wrap.addEventListener("pointerleave", () => { if (this.drawings) this.drawings.hover(null); });
       window.addEventListener("pointermove", (e) => {
@@ -7438,7 +7446,15 @@
         if (this.drawGesture) { const { x, y } = rel(e); this.drawings.move(x, y, e); return; }
         if (!this.drag || e.pointerId !== this.drag.pid) return;
         if (fingers.size > 1) { cancelDrag(); return; }
-        if (!this.drag.armed) { if (Math.abs(e.clientY - this.drag.y0) < 8) return; this.drag.armed = true; }
+        if (!this.drag.armed) {
+          if (Math.abs(e.clientY - this.drag.y0) < 8) return;
+          this.drag.armed = true;
+          // The SL / TP of a trade not picked: that trade is picked now (its bar shows what moves).
+          const [kind, ticket] = this.drag.key.split(":");
+          if ((kind === "pos" || kind === "ord") && !(this.selected && this.selected.kind === kind && this.selected.ticket === +ticket)) {
+            this.selected = { kind, ticket: +ticket }; this.renderSelBar();
+          }
+        }
         const price = this.series.coordinateToPrice(rel(e).y);
         if (price == null) return;
         let p = +price.toFixed(this.digits);
@@ -7746,7 +7762,7 @@
       if (!this.owner || this.replay) { ring(); return; }
       const near = (this.lineCache || []).filter((w) => /^(pos|ord):\d+:entry$/.test(w.key)).filter((w) => {
         const ly = this.series.priceToCoordinate(w.price);
-        return ly != null && Math.abs(ly - y) < 12;
+        return ly != null && Math.abs(ly - y) < 17;
       });
       if (near.length) {
         const ids = near.map((w) => { const [k, t] = w.key.split(":"); return { kind: k, ticket: +t }; });
