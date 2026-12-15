@@ -2572,7 +2572,8 @@
       }
       const pr = (p.presets || {})[p.preset] || {};
       const dailyUsedPct = p.dailyLimit ? Math.min(100, Math.max(0, p.dailyUsed / p.dailyLimit * 100)) : 0;
-      const maxUsed = Math.max(0, p.size - p.equity), maxUsedPct = p.maxLimit ? Math.min(100, maxUsed / p.maxLimit * 100) : 0;
+      const trailing = p.maxMode === "trailing";
+      const maxUsed = p.maxDrawn != null ? p.maxDrawn : Math.max(0, p.size - p.equity), maxUsedPct = p.maxLimit ? Math.min(100, maxUsed / p.maxLimit * 100) : 0;
       const lvl = (pct) => (pct >= 80 ? "bad" : pct >= 50 ? "warn" : "ok");
       const hh = Math.floor((p.resetIn || 0) / 3600), mm = Math.floor(((p.resetIn || 0) % 3600) / 60);
       const bar = (label, used, limit, pct, room, floor) => `<div class="prop-row">
@@ -2582,7 +2583,7 @@
       box.hidden = false;
       box.innerHTML = `<div class="panel-head"><h3>🏦 Giới hạn quỹ · ${esc(pr.name || "Tự đặt")}</h3><button class="btn btn-ghost btn-small" id="propSet" type="button">⚙ Cài đặt</button></div>
         ${bar(`Lỗ trong ngày (${p.dailyPct}%)`, p.dailyUsed, p.dailyLimit, dailyUsedPct, p.dailyRoom, p.dailyFloor)}
-        ${bar(`Lỗ tối đa (${p.maxPct}% vốn ${m(p.size)})`, maxUsed, p.maxLimit, maxUsedPct, p.maxRoom, p.maxFloor)}
+        ${bar(trailing ? `Lỗ tối đa (${p.maxPct}% vốn ${m(p.size)}, trailing từ đỉnh ${m(p.peak)})` : `Lỗ tối đa (${p.maxPct}% vốn ${m(p.size)})`, maxUsed, p.maxLimit, maxUsedPct, p.maxRoom, p.maxFloor)}
         <div class="stats prop-stats">
           <div class="stat"><span>Hôm nay (cả lệnh đang mở)</span><b class="${p.todayPL >= 0 ? "pos" : "neg"}">${sg(p.todayPL)}</b></div>
           <div class="stat"><span>Hôm nay đã chốt</span><b class="${p.todayClosed >= 0 ? "pos" : "neg"}">${sg(p.todayClosed)}</b></div>
@@ -2613,11 +2614,15 @@
         <div class="fields three">
           <label>Lỗ ngày tối đa (%)<input id="pfDaily" inputmode="decimal" value="${p.dailyPct ?? ""}"></label>
           <label>Lỗ tối đa (%)<input id="pfMax" inputmode="decimal" value="${p.maxPct ?? ""}"></label>
-          <label>&nbsp;<button class="btn btn-gold" id="pfSave" type="button">Lưu</button></label>
+          <label>Lỗ tối đa tính từ<select id="pfMode">${[["static", "Vốn ban đầu (cố định)"], ["trailing", "Đỉnh cao nhất (trailing)"]].map(([k, n]) => `<option value="${k}" ${(p.maxMode || "static") === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
         </div>
-        <div class="row-btns"><button class="btn btn-ghost btn-small" id="pfOff" type="button">Không phải tài khoản quỹ (ẩn)</button></div>`;
+        <div class="row-btns"><button class="btn btn-gold" id="pfSave" type="button">Lưu</button>
+          ${p.maxMode === "trailing" ? '<button class="btn btn-ghost btn-small" id="pfPeak" type="button">Tính lại đỉnh</button>' : ""}
+          <button class="btn btn-ghost btn-small" id="pfOff" type="button">Không phải tài khoản quỹ (ẩn)</button></div>`;
       $("pfPreset").onchange = (e) => this.propSave(null, { preset: e.target.value });
-      $("pfSave").onclick = (e) => this.propSave(e.currentTarget, { size: num($("pfSize").value), dailyPct: num($("pfDaily").value), maxPct: num($("pfMax").value), basis: $("pfBasis").value });
+      $("pfSave").onclick = (e) => this.propSave(e.currentTarget, { size: num($("pfSize").value), dailyPct: num($("pfDaily").value), maxPct: num($("pfMax").value), basis: $("pfBasis").value, maxMode: $("pfMode").value });
+      const pk = $("pfPeak");
+      if (pk) pk.onclick = (e) => this.propSave(e.currentTarget, { resetPeak: true });
       $("pfOff").onclick = (e) => this.propSave(e.currentTarget, { enabled: false });
     },
 

@@ -35,7 +35,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "10.8"
+VERSION = "10.9"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -792,15 +792,17 @@ class TickHub:
 # Prop firm limits ("Giới hạn quỹ"): presets to start from — every value can be changed, and the firm's own rules
 # for the program bought are what count (they differ by program and change over time).
 PROP_PRESETS = {
-    "the5ers-hs": {"name": "The5ers High Stakes", "dailyPct": 5.0, "maxPct": 10.0, "basis": "max",
+    "the5ers-hs": {"name": "The5ers High Stakes", "dailyPct": 5.0, "maxPct": 10.0, "basis": "max", "maxMode": "static",
                    "note": "Lỗ ngày 5% (tính từ số lớn hơn của balance / equity đầu ngày theo giờ máy chủ MT5) — chạm là MẤT tài khoản; lỗ tối đa 10% vốn ban đầu."},
-    "the5ers-hg": {"name": "The5ers Hyper Growth", "dailyPct": 3.0, "maxPct": 6.0, "basis": "max",
+    "the5ers-hg": {"name": "The5ers Hyper Growth", "dailyPct": 3.0, "maxPct": 6.0, "basis": "max", "maxMode": "static",
                    "note": "Lỗ ngày 3% — chạm là tạm dừng tới ngày sau; lỗ tối đa 6% vốn ban đầu."},
-    # UZO: the limits differ by the program bought and were not checked here — start from these and set them from the
-    # program's own rules (UZO dashboard).
-    "uzo": {"name": "UZO (đặt theo chương trình)", "dailyPct": 5.0, "maxPct": 10.0, "basis": "max",
-            "note": "Chưa có số chuẩn của UZO: sửa lỗ ngày / lỗ tối đa đúng theo chương trình UZO đã mua (xem trang quản lý UZO)."},
-    "custom": {"name": "Tự đặt", "dailyPct": 5.0, "maxPct": 10.0, "basis": "max", "note": "Đặt theo quy định quỹ của bạn."},
+    # UZO (its programs as listed by fundedtrading.com, Dec 2026): a 3 % daily loss and a TRAILING overall loss of 6 %
+    # (5 % on some), measured from the account's highest point. Check the program bought in the UZO dashboard.
+    "uzo": {"name": "UZO · lỗ ngày 3%, tối đa 6% (trailing)", "dailyPct": 3.0, "maxPct": 6.0, "basis": "max", "maxMode": "trailing",
+            "note": "UZO: lỗ ngày 3%, lỗ tối đa 6% kéo theo đỉnh (trailing — mức sàn đi lên theo đỉnh cao nhất của tài khoản). Một số chương trình UZO là 5%: chọn \"UZO · … 5%\". Kiểm tra lại trong trang quản lý UZO."},
+    "uzo-5": {"name": "UZO · lỗ ngày 3%, tối đa 5% (trailing)", "dailyPct": 3.0, "maxPct": 5.0, "basis": "max", "maxMode": "trailing",
+              "note": "UZO: lỗ ngày 3%, lỗ tối đa 5% kéo theo đỉnh (trailing). Kiểm tra lại trong trang quản lý UZO."},
+    "custom": {"name": "Tự đặt", "dailyPct": 5.0, "maxPct": 10.0, "basis": "max", "maxMode": "static", "note": "Đặt theo quy định quỹ của bạn."},
 }
 
 
@@ -1032,6 +1034,16 @@ class Mt5Account:
                 out["deposits"].append(d.profit or 0)
         return out
 
+    def _balance_peak(self, mt5):
+        """The highest the balance has closed at, from the account's deal history."""
+        bal = peak = 0.0
+        deals = sorted(mt5.history_deals_get(0, now() + Mt5.offset_seconds + 86400) or (), key=lambda d: (d.time_msc, d.ticket))
+        for d in deals:
+            if d.type in (mt5.DEAL_TYPE_BUY, mt5.DEAL_TYPE_SELL, mt5.DEAL_TYPE_BALANCE):
+                bal += (d.profit or 0) + (d.commission or 0) + (getattr(d, "fee", 0) or 0) + (d.swap or 0)
+                peak = max(peak, bal)
+        return round(peak, 2)
+
     def prop(self):
         """The prop account's limits now: today's floor (from the day's start, MT5 server time) and the overall one
         (from the starting balance), how much room is left, and the P/L with commission and swap — today and since
@@ -1047,7 +1059,14 @@ class Mt5Account:
             detected = prop_detect(a)
             if c is None and detected:
                 c = store[key] = {"enabled": True, "preset": detected,
-                                  **{k: PROP_PRESETS[detected][k] for k in ("dailyPct", "maxPct", "basis")}}
+                                  **{k: PROP_PRESETS[detected][k] for k in ("dailyPct", "maxPct", "basis", "maxMode")}}
+                self.server.save_config()
+            elif c is not None and c.get("preset") == "uzo" and "maxMode" not in c:
+                # Set from the first UZO placeholder (5 % / 10 %): UZO's own limits now.
+                if float(c.get("dailyPct", 5)) == 5.0 and float(c.get("maxPct", 10)) == 10.0:
+                    c.update({k: PROP_PRESETS["uzo"][k] for k in ("dailyPct", "maxPct", "basis", "maxMode")})
+                else:
+                    c["maxMode"] = "static"
                 self.server.save_config()
             base_out = {"ok": True, "login": a.login, "server": a.server, "company": a.company, "detected": detected,
                         "presets": PROP_PRESETS, "currency": a.currency}
@@ -1065,6 +1084,7 @@ class Mt5Account:
             # Everything since the start, read again once a minute.
             if time.time() - getattr(self, "_prop_all_at", 0) > 60 or getattr(self, "_prop_all_key", None) != key:
                 self._prop_all, self._prop_all_at, self._prop_all_key = self._deal_sums(mt5, 0), time.time(), key
+                self._prop_peak = self._balance_peak(mt5)
             allt = self._prop_all
             # The day's start: kept once a day (its equity only when read in the first 5 minutes of the day).
             start_bal = round(a.balance - today["pl"] - today["balanceOps"], 2)
@@ -1080,14 +1100,26 @@ class Mt5Account:
             basis = c.get("basis", "max")
             base = size if basis == "initial" else start_bal if basis == "balance" or start_eq is None else max(start_bal, start_eq)
             daily_floor = base - base * daily_pct / 100
-            max_floor = size - size * max_pct / 100
             eq = a.equity
+            # The overall loss: from the starting balance ("static"), or "trailing" — from the account's highest
+            # point (closed balance in the history, and balance / equity seen here), the floor rising with it.
+            mode = c.get("maxMode", "static")
+            peak = size
+            if mode == "trailing":
+                peak = max(size, float(c.get("peak") or 0), getattr(self, "_prop_peak", 0) or 0, a.balance, eq)
+                if peak > float(c.get("peak") or 0) + 0.005:
+                    c["peak"] = round(peak, 2)
+                    if time.time() - getattr(self, "_prop_peak_saved", 0) > 60:
+                        self._prop_peak_saved = time.time()
+                        self.server.save_config()
+            max_floor = peak - size * max_pct / 100
             out = dict(base_out, enabled=True, preset=c.get("preset", "custom"), size=size, dailyPct=daily_pct, maxPct=max_pct,
                        basis=basis, balance=a.balance, equity=eq, floating=round(eq - a.balance, 2),
                        dayStart={"balance": start_bal, "equity": start_eq, "approx": start_eq is None},
                        dailyBase=round(base, 2), dailyFloor=round(daily_floor, 2), dailyRoom=round(eq - daily_floor, 2),
                        dailyLimit=round(base * daily_pct / 100, 2), dailyUsed=round(max(0.0, base - eq), 2),
                        maxFloor=round(max_floor, 2), maxRoom=round(eq - max_floor, 2), maxLimit=round(size * max_pct / 100, 2),
+                       maxMode=mode, peak=round(peak, 2), maxDrawn=round(max(0.0, peak - eq), 2),
                        todayPL=round(eq - start_bal, 2), todayClosed=round(today["pl"], 2), todayComm=round(today["comm"], 2),
                        todaySwap=round(today["swap"], 2), totalPL=round(eq - size, 2), totalClosed=round(allt["pl"], 2),
                        totalComm=round(allt["comm"], 2), totalSwap=round(allt["swap"], 2),
@@ -1157,13 +1189,17 @@ class Mt5Account:
             c = self.cfg.setdefault("prop", {}).setdefault(str(a.login), {})
             if "preset" in body and body["preset"] in PROP_PRESETS:
                 c["preset"] = body["preset"]
-                for k in ("dailyPct", "maxPct", "basis"):
+                for k in ("dailyPct", "maxPct", "basis", "maxMode"):
                     c[k] = PROP_PRESETS[body["preset"]][k]
             for k in ("dailyPct", "maxPct", "size"):
                 if body.get(k) not in (None, ""):
                     c[k] = max(0.0, float(body[k]))
             if body.get("basis") in ("max", "balance", "initial"):
                 c["basis"] = body["basis"]
+            if body.get("maxMode") in ("static", "trailing"):
+                c["maxMode"] = body["maxMode"]
+            if body.get("resetPeak"):
+                c.pop("peak", None)
             if "enabled" in body:
                 c["enabled"] = bool(body["enabled"])
             self.server.save_config()

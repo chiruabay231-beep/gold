@@ -22,6 +22,10 @@ struct PropState: Decodable, Equatable {
     var maxLimit: Double?
     var maxRoom: Double?
     var maxFloor: Double?
+    /// "static" (from the starting balance) or "trailing" (from the account's highest point, server 10.9+).
+    var maxMode: String?
+    var peak: Double?
+    var maxDrawn: Double?
     var todayPL: Double?
     var todayClosed: Double?
     var todayComm: Double?
@@ -37,7 +41,8 @@ struct PropState: Decodable, Equatable {
         guard let limit = dailyLimit, limit > 0 else { return 0 }
         return min(100, max(0, (dailyUsed ?? 0) / limit * 100))
     }
-    var maxUsed: Double { max(0, (size ?? 0) - (equity ?? 0)) }
+    var maxUsed: Double { maxDrawn ?? max(0, (size ?? 0) - (equity ?? 0)) }
+    var trailing: Bool { maxMode == "trailing" }
     var maxUsedPct: Double {
         guard let limit = maxLimit, limit > 0 else { return 0 }
         return min(100, maxUsed / limit * 100)
@@ -82,7 +87,8 @@ struct PropLimitsCard: View {
             }
             bar("Lỗ trong ngày (\(Self.pct(prop.dailyPct)))", used: prop.dailyUsed ?? 0, limit: prop.dailyLimit,
                 pct: prop.dailyUsedPct, room: prop.dailyRoom, floor: prop.dailyFloor)
-            bar("Lỗ tối đa (\(Self.pct(prop.maxPct)) vốn \(PropState.money(prop.size)))", used: prop.maxUsed, limit: prop.maxLimit,
+            bar(prop.trailing ? "Lỗ tối đa (\(Self.pct(prop.maxPct)) vốn \(PropState.money(prop.size)), trailing từ đỉnh \(PropState.money(prop.peak)))"
+                : "Lỗ tối đa (\(Self.pct(prop.maxPct)) vốn \(PropState.money(prop.size)))", used: prop.maxUsed, limit: prop.maxLimit,
                 pct: prop.maxUsedPct, room: prop.maxRoom, floor: prop.maxFloor)
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
                 row("Hôm nay (cả lệnh đang mở)", PropState.signed(prop.todayPL), prop.todayPL)
@@ -142,6 +148,7 @@ struct PropSettingsSheet: View {
     @State private var daily: String
     @State private var maxLoss: String
     @State private var basis: String
+    @State private var maxMode: String
 
     init(prop: PropState, onSave: @escaping ([String: Any]) -> Void) {
         self.prop = prop
@@ -151,6 +158,7 @@ struct PropSettingsSheet: View {
         _daily = State(initialValue: prop.dailyPct.map { String(format: "%g", $0) } ?? "")
         _maxLoss = State(initialValue: prop.maxPct.map { String(format: "%g", $0) } ?? "")
         _basis = State(initialValue: prop.basis ?? "max")
+        _maxMode = State(initialValue: prop.maxMode ?? "static")
     }
 
     var body: some View {
@@ -177,6 +185,16 @@ struct PropSettingsSheet: View {
                         Text("Balance đầu ngày").tag("balance")
                         Text("Vốn ban đầu").tag("initial")
                     }
+                    Picker("Lỗ tối đa tính từ", selection: $maxMode) {
+                        Text("Vốn ban đầu (cố định)").tag("static")
+                        Text("Đỉnh cao nhất (trailing)").tag("trailing")
+                    }
+                    if prop.trailing {
+                        Button("Tính lại đỉnh") {
+                            onSave(["resetPeak": true])
+                            dismiss()
+                        }
+                    }
                 }
                 Section {
                     Button("Không phải tài khoản quỹ (ẩn)", role: .destructive) {
@@ -191,7 +209,7 @@ struct PropSettingsSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Huỷ") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Lưu") {
-                        var body: [String: Any] = ["basis": basis]
+                        var body: [String: Any] = ["basis": basis, "maxMode": maxMode]
                         if let v = Double(size.replacingOccurrences(of: ",", with: ".")) { body["size"] = v }
                         if let v = Double(daily.replacingOccurrences(of: ",", with: ".")) { body["dailyPct"] = v }
                         if let v = Double(maxLoss.replacingOccurrences(of: ",", with: ".")) { body["maxPct"] = v }
