@@ -127,6 +127,15 @@ final class LiveMarket {
     @ObservationIgnored private var loadingOlder = false
     /// No older bars exist (start of the market's history).
     @ObservationIgnored private var reachedStart = false
+    /// Each market / timeframe's bars seen this session (older history too), the 24 last: a timeframe switched
+    /// back to shows them at once, and an MT5 chart then reads only the bars since from the server.
+    @ObservationIgnored private var keptBars: [String: [Candle]] = [:]
+    @ObservationIgnored private var keptOrder: [String] = []
+    /// The bars on the chart, kept from before, are recent enough for the MT5 poll to fill in: no full reload.
+    @ObservationIgnored private var warm = false
+    /// The favourite timeframes of this market read in the background (MT5).
+    @ObservationIgnored private var prefetchTask: Task<Void, Never>?
+    @ObservationIgnored private var prefetchSymbol: String?
 
     var candles: [Candle] { buffer.candles }
 
@@ -136,6 +145,8 @@ final class LiveMarket {
     private(set) var comparisonSymbol: String?
     private(set) var comparisonError: String?
     @ObservationIgnored private var comparisonTask: Task<Void, Never>?
+    /// Where the comparison's bars are kept when it changes.
+    @ObservationIgnored private var comparisonKey: String?
 
     /// Correlated market for SMT on this chart: gold ⇄ silver, Nasdaq / Dow → S&P 500, S&P 500 → Nasdaq,
     /// BTC ⇄ ETH, EUR ⇄ GBP, AUD ⇄ NZD, WTI ⇄ Brent, with the broker's prefix / suffix kept (USTECm → US500m).
@@ -183,6 +194,8 @@ final class LiveMarket {
         let wanted = source == .mt5 ? trimmed : trimmed?.uppercased()
         let target = (wanted?.isEmpty ?? true) ? nil : wanted
         comparisonTask?.cancel()
+        if let key = comparisonKey { keep(comparisonCandles, key: key) }
+        comparisonKey = nil
         comparisonCandles = []
         comparisonError = nil
         // Second bars to compare: from the server's MT5 ticks (8.7+); Binance / OANDA have none to fetch.
@@ -194,8 +207,13 @@ final class LiveMarket {
         }
         comparisonSymbol = target
         let source = self.source, interval = self.interval, market = binanceMarket
+        // Its bars from a moment ago at once, then only the bars since.
+        let key = "\(source.rawValue)|\(target)|\(interval.rawValue)"
+        comparisonKey = key
+        let behind = recent(keptBars[key], interval)
+        if behind != nil, let kept = keptBars[key] { comparisonCandles = kept }
         comparisonTask = Task { [weak self] in
-            var count = interval.isSeconds ? Self.secondBars(interval) : 1000
+            var count = behind.map { $0 + 3 } ?? (interval.isSeconds ? Self.secondBars(interval) : 1000)
             while !Task.isCancelled {
                 do {
                     let bars: [Candle]
@@ -241,7 +259,73 @@ final class LiveMarket {
            Self.intervals.contains(interval) {
             self.interval = interval
         }
-        showCachedBars()
+        showKeptBars()
+    }
+
+    // MARK: - Bars kept this session
+
+    private func keep(_ bars: [Candle], key: String) {
+        guard bars.count > 20 else { return }
+        keptBars[key] = Array(bars.suffix(5000))
+        keptOrder.removeAll { $0 == key }
+        keptOrder.append(key)
+        while keptOrder.count > 24 { keptBars[keptOrder.removeFirst()] = nil }
+    }
+
+    /// Bars a poll can bring up to date: few enough missing since the newest one.
+    private func recent(_ bars: [Candle]?, _ interval: BinanceClient.Interval) -> Int? {
+        guard let newest = bars?.last?.time else { return nil }
+        let behind = Date().timeIntervalSince(newest) / interval.seconds
+        return behind < 600 ? max(0, Int(behind.rounded(.up))) : nil
+    }
+
+    /// The chart's timeframe as kept from before: this session's bars, else the ones on the phone. On MT5, when
+    /// they are recent, the run loop goes straight to the poll, which reads only the bars since.
+    private func showKeptBars() {
+        if buffer.candles.isEmpty, let bars = keptBars[cacheKey] {
+            buffer = LiveCandleBuffer(candles: bars, maxCount: LiveMarket.maxBars)
+            lastBarClosed = false
+        } else {
+            showCachedBars()
+        }
+        warm = source == .mt5 && !(interval.isSeconds && noSecondBars) && recent(buffer.candles, interval) != nil
+    }
+
+    private static func favoriteLabel(_ interval: BinanceClient.Interval) -> String {
+        switch interval {
+        case .d1: return "1D"
+        case .w1: return "1W"
+        default: return interval.rawValue
+        }
+    }
+
+    /// The favourite timeframes (not the second bars) of this MT5 market, read one after another in the
+    /// background: switching to one then shows its bars at once.
+    private func prefetchFavorites(_ client: RemoteBotClient) {
+        let symbol = self.symbol, source = self.source
+        guard source == .mt5, prefetchSymbol != symbol || prefetchTask == nil else { return }
+        prefetchTask?.cancel()
+        prefetchSymbol = symbol
+        let text = UserDefaults.standard.string(forKey: "live.favoriteIntervals") ?? "15s,30s,1m,5m,15m,30m,1h,4h,1D"
+        let labels = Set(text.split(separator: ",").map(String.init))
+        let wanted = Self.intervals.filter { !$0.isSeconds && labels.contains(Self.favoriteLabel($0)) }
+        prefetchTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            // The chart's market, then its SMT comparison market (shown under it on each timeframe too).
+            let markets = [symbol] + (self?.comparisonSymbol.map { [$0] } ?? [])
+            for name in markets {
+                for interval in wanted {
+                    let key = "\(source.rawValue)|\(name)|\(interval.rawValue)"
+                    guard !Task.isCancelled, let market = self, market.task != nil, market.source == source,
+                          market.symbol == symbol else { return }
+                    if interval == market.interval || market.recent(market.keptBars[key], interval) != nil { continue }
+                    guard let bars = try? await client.mt5Candles(symbol: name, interval: interval, count: 1000) else { continue }
+                    guard !Task.isCancelled, let market = self, market.symbol == symbol else { return }
+                    market.keep(bars, key: key)
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                }
+            }
+        }
     }
 
     // MARK: - Bars kept from the last time
@@ -315,6 +399,7 @@ final class LiveMarket {
               !newSymbol.isEmpty else { return }
         // Only the timeframe changes: the same market, so its bid / ask (and the money worked out from them) stay.
         let sameMarket = newSource == self.source && newSymbol == self.symbol
+        keep(buffer.candles, key: cacheKey)
         self.source = newSource
         self.symbol = newSymbol
         self.interval = newInterval
@@ -439,7 +524,7 @@ final class LiveMarket {
         }
         let store = self.store
         stop()
-        showCachedBars()
+        showKeptBars()
         if let store { start(store: store) }
     }
 
@@ -491,6 +576,16 @@ final class LiveMarket {
                     guard let client = RemoteBotSettings.client() else {
                         throw RemoteBotClient.ServerError(message: "Chưa kết nối máy chủ VPS (Giao dịch → Đăng nhập)")
                     }
+                    if warm {
+                        // This timeframe's bars from a moment ago are on the chart: no reload of 1000 bars, the
+                        // poll reads the bars since (a failure there reloads in full below).
+                        warm = false
+                        rescan(alert: false)
+                        failures = 0
+                        prefetchFavorites(client)
+                        try await pollMT5(client)
+                        continue
+                    }
                     if interval.isSeconds, noSecondBars {
                         // A server before 8.7: second bars from Binance, moved onto the broker's price.
                         try await loadSecondsFromBinance(client)
@@ -536,6 +631,7 @@ final class LiveMarket {
                     rescan(alert: false)
                     saveCachedBars()
                     failures = 0
+                    prefetchFavorites(client)
                     try await pollMT5(client)
                 }
             } catch is CancellationError {
