@@ -35,7 +35,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "11.3"
+VERSION = "11.4"
 RELEASE_ZIP = "https://github.com/chiruabay231-beep/gold/releases/download/bot-latest/gold-bot-windows.zip"
 # Exit code that tells run.ps1 to restart at once and keep the tunnel (same address).
 UPDATE_EXIT_CODE = 3
@@ -913,10 +913,22 @@ class Mt5Account:
                 continue
             try:
                 self._track_stops(Mt5.module.positions_get() or ())
+                self._watch_prop_day()
             except Exception:  # never stop the server for this
                 pass
             finally:
                 Mt5.lock.release()
+
+    def _watch_prop_day(self):
+        """At the MT5 server's midnight: the prop account's start-of-day equity, read here even with no app or
+        web open (the fund's daily loss is measured from it). Called with Mt5.lock held."""
+        a = Mt5.module.account_info()
+        c = a and (self.cfg.get("prop") or {}).get(str(a.login))
+        if not c or not c.get("enabled"):
+            return
+        day0 = int((now() + Mt5.offset_seconds) // 86400) * 86400
+        if (c.get("day") or {}).get("d") != day0:
+            self.prop()
 
     @property
     def cfg(self):
@@ -1160,7 +1172,8 @@ class Mt5Account:
                 self._prop_all, self._prop_all_at, self._prop_all_key = self._deal_sums(mt5, 0), time.time(), key
                 self._prop_peak = self._balance_peak(mt5)
             allt = self._prop_all
-            # The day's start: kept once a day (its equity only when read in the first 5 minutes of the day).
+            # The day's start: kept once a day (its equity only when read in the first 5 minutes of the day — the
+            # watch thread reads it there, see _watch_prop_day — or as set by hand in the settings).
             start_bal = round(a.balance - today["pl"] - today["balanceOps"], 2)
             day = c.get("day") or {}
             if day.get("d") != day0:
@@ -1187,16 +1200,19 @@ class Mt5Account:
                     if time.time() - getattr(self, "_prop_peak_saved", 0) > 60:
                         self._prop_peak_saved = time.time()
                         self.server.save_config()
-            max_floor = peak - size * max_pct / 100
+            # The floor is max % under the highest point (UZO: HWM × 94 % for 6 %), the same as the starting
+            # balance's for "static" (peak = size there).
+            max_floor = peak * (1 - max_pct / 100)
             if mode == "trailing":
                 max_floor = min(max_floor, size)
-            max_limit = size * max_pct / 100
+            max_limit = peak - max_floor  # from the highest point to the floor
             out = dict(base_out, enabled=True, preset=c.get("preset", "custom"), size=size, dailyPct=daily_pct, maxPct=max_pct,
                        basis=basis, balance=a.balance, equity=eq, floating=round(eq - a.balance, 2),
-                       dayStart={"balance": start_bal, "equity": start_eq, "approx": start_eq is None},
+                       dayStart={"balance": start_bal, "equity": start_eq, "approx": start_eq is None,
+                                 "manual": bool(day.get("manual"))},
                        dailyBase=round(base, 2), dailyFloor=round(daily_floor, 2), dailyRoom=round(eq - daily_floor, 2),
                        dailyLimit=round(base * daily_pct / 100, 2), dailyUsed=round(max(0.0, base - eq), 2),
-                       maxFloor=round(max_floor, 2), maxRoom=round(eq - max_floor, 2), maxLimit=round(size * max_pct / 100, 2),
+                       maxFloor=round(max_floor, 2), maxRoom=round(eq - max_floor, 2), maxLimit=round(max_limit, 2),
                        maxMode=mode, peak=round(peak, 2), maxDrawn=round(max(0.0, max_limit - (eq - max_floor)), 2),
                        maxLocked=mode == "trailing" and max_floor >= size - 0.005,
                        todayPL=round(eq - start_bal, 2), todayClosed=round(today["pl"], 2), todayComm=round(today["comm"], 2),
@@ -1279,6 +1295,17 @@ class Mt5Account:
                 c["maxMode"] = body["maxMode"]
             if body.get("resetPeak"):
                 c.pop("peak", None)
+            if "dayStart" in body:
+                # Today's start-of-day equity as the fund's dashboard shows it ("" / null: read by the server again).
+                srv_now = now() + Mt5.offset_seconds
+                day0 = int(srv_now // 86400) * 86400
+                day = c.get("day") if (c.get("day") or {}).get("d") == day0 else {"d": day0, "balance": None}
+                v = body.get("dayStart")
+                if v in (None, ""):
+                    day.update(equity=None, manual=False)
+                else:
+                    day.update(equity=round(max(0.0, float(v)), 2), manual=True)
+                c["day"] = day
             if "enabled" in body:
                 c["enabled"] = bool(body["enabled"])
             self.server.save_config()

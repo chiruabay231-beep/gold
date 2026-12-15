@@ -4,6 +4,8 @@ import SwiftUI
 /// is left of today's and of the overall loss, and the P/L with commission and swap, today and since the start.
 struct PropState: Decodable, Equatable {
     struct Preset: Decodable, Equatable { var name: String; var note: String? }
+    /// The day's start: its equity read at the server's midnight, or typed in by hand (server 11.4+).
+    struct DayStart: Decodable, Equatable { var balance: Double?; var equity: Double?; var approx: Bool?; var manual: Bool? }
 
     var enabled: Bool
     var detected: String?
@@ -13,6 +15,7 @@ struct PropState: Decodable, Equatable {
     var dailyPct: Double?
     var maxPct: Double?
     var basis: String?
+    var dayStart: DayStart?
     var equity: Double?
     var dailyBase: Double?
     var dailyLimit: Double?
@@ -47,11 +50,13 @@ struct PropState: Decodable, Equatable {
     /// "trailing-open" never locks (server 11.1+).
     var trailing: Bool { maxMode == "trailing" || maxMode == "trailing-open" }
     var maxTitle: String {
-        let base = "Lỗ tối đa (\(PropLimitsCard.pct(maxPct)) vốn \(PropState.money(size))"
+        let pct = PropLimitsCard.pct(maxPct)
         switch maxMode {
-        case "trailing": return maxLocked == true ? base + ", trailing đã khoá ở vốn ban đầu)" : base + ", trailing khoá từ đỉnh \(PropState.money(peak)))"
-        case "trailing-open": return base + ", trailing không khoá từ đỉnh \(PropState.money(peak)))"
-        default: return base + ")"
+        case "trailing":
+            return maxLocked == true ? "Lỗ tối đa (\(pct), trailing đã khoá ở vốn ban đầu \(PropState.money(size)))"
+                : "Lỗ tối đa (\(pct) từ đỉnh \(PropState.money(peak)), trailing khoá ở vốn \(PropState.money(size)))"
+        case "trailing-open": return "Lỗ tối đa (\(pct) từ đỉnh \(PropState.money(peak)), trailing không khoá)"
+        default: return "Lỗ tối đa (\(pct) vốn \(PropState.money(size)))"
         }
     }
     var maxUsedPct: Double {
@@ -68,16 +73,19 @@ struct PropState: Decodable, Equatable {
         if let f = dailyFloor { p.dailyRoom = eq - f }
         if let b = dailyBase { p.dailyUsed = max(0, b - eq) }
         if trailing, let top = peak ?? size, let limit = maxLimit {
+            // The floor is max % under the highest point (UZO: HWM × 94 % for 6 %).
             let high = max(top, eq)
-            p.peak = high
-            p.maxFloor = high - limit
-            if maxMode == "trailing", let start = size, let floor = p.maxFloor {
-                p.maxFloor = min(floor, start)
+            var floor = maxPct.map { high * (1 - $0 / 100) } ?? high - limit
+            if maxMode == "trailing", let start = size {
                 p.maxLocked = floor >= start - 0.005
+                floor = min(floor, start)
             }
+            p.peak = high
+            p.maxFloor = floor
+            p.maxLimit = high - floor
         }
         if let f = p.maxFloor { p.maxRoom = eq - f }
-        if maxDrawn != nil, let limit = maxLimit, let room = p.maxRoom { p.maxDrawn = max(0, limit - room) }
+        if maxDrawn != nil, let limit = p.maxLimit, let room = p.maxRoom { p.maxDrawn = max(0, limit - room) }
         if let t = todayPL { p.todayPL = t + eq - was }
         if let s = size { p.totalPL = eq - s }
         return p
@@ -183,6 +191,7 @@ struct PropSettingsSheet: View {
     @State private var maxLoss: String
     @State private var basis: String
     @State private var maxMode: String
+    @State private var dayStart: String
 
     init(prop: PropState, onSave: @escaping ([String: Any]) -> Void) {
         self.prop = prop
@@ -193,6 +202,7 @@ struct PropSettingsSheet: View {
         _maxLoss = State(initialValue: prop.maxPct.map { String(format: "%g", $0) } ?? "")
         _basis = State(initialValue: prop.basis ?? "max")
         _maxMode = State(initialValue: prop.maxMode ?? "static")
+        _dayStart = State(initialValue: prop.dayStart?.equity.map { String(format: "%g", $0) } ?? "")
     }
 
     var body: some View {
@@ -224,6 +234,7 @@ struct PropSettingsSheet: View {
                         Text("Đỉnh cao nhất, khoá ở vốn ban đầu (locking trail)").tag("trailing")
                         Text("Đỉnh cao nhất, không khoá").tag("trailing-open")
                     }
+                    TextField("Equity đầu ngày hôm nay ($) — trống: server tự ghi", text: $dayStart).keyboardType(.decimalPad)
                     if prop.trailing {
                         Button("Tính lại đỉnh") {
                             onSave(["resetPeak": true])
@@ -248,6 +259,12 @@ struct PropSettingsSheet: View {
                         if let v = Double(size.replacingOccurrences(of: ",", with: ".")) { body["size"] = v }
                         if let v = Double(daily.replacingOccurrences(of: ",", with: ".")) { body["dailyPct"] = v }
                         if let v = Double(maxLoss.replacingOccurrences(of: ",", with: ".")) { body["maxPct"] = v }
+                        let was = prop.dayStart?.equity.map { String(format: "%g", $0) } ?? ""
+                        let typed = dayStart.trimmingCharacters(in: .whitespaces)
+                        if typed != was {
+                            if typed.isEmpty { body["dayStart"] = NSNull() }
+                            else if let v = Double(typed.replacingOccurrences(of: ",", with: ".")) { body["dayStart"] = v }
+                        }
                         onSave(body)
                         dismiss()
                     }

@@ -2587,7 +2587,7 @@
           <div class="stat"><span>Đã chốt từ đầu (gồm phí)</span><b class="${p.totalClosed >= 0 ? "pos" : "neg"}">${sg(p.totalClosed)}</b></div>
           <div class="stat"><span>Tổng hoa hồng / swap</span><b>${m(p.totalComm)} / ${m(p.totalSwap)}</b></div>
         </div>
-        <p class="muted small">Ngày mới (giờ máy chủ MT5) sau ${hh}h${String(mm).padStart(2, "0")}. Mốc lỗ ngày: ${p.basis === "initial" ? "vốn ban đầu" : p.basis === "balance" ? "balance đầu ngày" : "số lớn hơn của balance / equity đầu ngày"} = ${m(p.dailyBase)}${p.dayStart && p.dayStart.approx && p.basis === "max" ? " (equity đầu ngày chưa ghi được: tạm dùng balance)" : ""}.
+        <p class="muted small">Ngày mới (giờ máy chủ MT5) sau ${hh}h${String(mm).padStart(2, "0")}. Mốc lỗ ngày: ${p.basis === "initial" ? "vốn ban đầu" : p.basis === "balance" ? "balance đầu ngày" : "số lớn hơn của balance / equity đầu ngày"} = ${m(p.dailyBase)}${p.dayStart && p.dayStart.approx && p.basis === "max" ? " (equity đầu ngày chưa ghi được: tạm dùng balance — nhập số của quỹ trong ⚙ Cài đặt)" : p.dayStart && p.dayStart.manual ? " (equity đầu ngày nhập tay)" : ""}.
           ${esc(pr.note || "")} Số liệu để tham khảo: quy định chính thức của quỹ là chuẩn.</p>
         <div id="propForm" hidden></div>`;
       $("propSet").onclick = () => { const f = $("propForm"); f.hidden = !f.hidden; if (!f.hidden) this.propForm(); };
@@ -2612,12 +2612,14 @@
       if (p.dailyBase != null) q.dailyUsed = Math.max(0, p.dailyBase - eq);
       // Trailing: the floor follows the highest point; "trailing" (locking) stops it at the starting balance.
       if ((p.maxMode === "trailing" || p.maxMode === "trailing-open") && p.maxLimit != null) {
+        // The floor is max % under the highest point (UZO: HWM × 94 % for 6 %).
         q.peak = Math.max(p.peak ?? p.size, eq);
-        q.maxFloor = q.peak - p.maxLimit;
-        if (p.maxMode === "trailing" && p.size != null) { q.maxFloor = Math.min(q.maxFloor, p.size); q.maxLocked = q.maxFloor >= p.size - 0.005; }
+        q.maxFloor = p.maxPct != null ? q.peak * (1 - p.maxPct / 100) : q.peak - p.maxLimit;
+        if (p.maxMode === "trailing" && p.size != null) { q.maxLocked = q.maxFloor >= p.size - 0.005; q.maxFloor = Math.min(q.maxFloor, p.size); }
+        q.maxLimit = q.peak - q.maxFloor;
       }
       if (q.maxFloor != null) q.maxRoom = eq - q.maxFloor;
-      if (p.maxDrawn != null && p.maxLimit != null && q.maxRoom != null) q.maxDrawn = Math.max(0, p.maxLimit - q.maxRoom);
+      if (p.maxDrawn != null && q.maxLimit != null && q.maxRoom != null) q.maxDrawn = Math.max(0, q.maxLimit - q.maxRoom);
       if (p.todayPL != null) q.todayPL = p.todayPL + eq - p.equity;
       if (p.size != null) q.totalPL = eq - p.size;
       return q;
@@ -2646,8 +2648,8 @@
         row.querySelector(".pl-used").innerHTML = `đã dùng ${m(used)} / ${m(limit)} (${pct.toFixed(0)}%) · equity không được xuống dưới <b>${m(floor)}</b>`;
       };
       set("daily", `Lỗ trong ngày (${q.dailyPct}%)`, q.dailyUsed, q.dailyLimit, dailyPct, q.dailyRoom, q.dailyFloor);
-      const maxLabel = q.maxMode === "trailing" ? (q.maxLocked ? `Lỗ tối đa (${q.maxPct}% vốn ${m(q.size)}, trailing đã khoá ở vốn ban đầu)` : `Lỗ tối đa (${q.maxPct}% vốn ${m(q.size)}, trailing khoá từ đỉnh ${m(q.peak)})`)
-        : q.maxMode === "trailing-open" ? `Lỗ tối đa (${q.maxPct}% vốn ${m(q.size)}, trailing không khoá từ đỉnh ${m(q.peak)})` : `Lỗ tối đa (${q.maxPct}% vốn ${m(q.size)})`;
+      const maxLabel = q.maxMode === "trailing" ? (q.maxLocked ? `Lỗ tối đa (${q.maxPct}%, trailing đã khoá ở vốn ban đầu ${m(q.size)})` : `Lỗ tối đa (${q.maxPct}% từ đỉnh ${m(q.peak)}, trailing khoá ở vốn ${m(q.size)})`)
+        : q.maxMode === "trailing-open" ? `Lỗ tối đa (${q.maxPct}% từ đỉnh ${m(q.peak)}, trailing không khoá)` : `Lỗ tối đa (${q.maxPct}% vốn ${m(q.size)})`;
       set("max", maxLabel,
         maxUsed, q.maxLimit, maxPct, q.maxRoom, q.maxFloor);
       const today = $("propToday"), total = $("propTotal");
@@ -2668,14 +2670,26 @@
           <label>Lỗ tối đa (%)<input id="pfMax" inputmode="decimal" value="${p.maxPct ?? ""}"></label>
           <label>Lỗ tối đa tính từ<select id="pfMode">${[["static", "Vốn ban đầu (cố định)"], ["trailing", "Đỉnh cao nhất, khoá ở vốn ban đầu (locking trail)"], ["trailing-open", "Đỉnh cao nhất, không khoá"]].map(([k, n]) => `<option value="${k}" ${(p.maxMode || "static") === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
         </div>
+        <div class="fields three">
+          <label>Equity đầu ngày hôm nay ($)<input id="pfDayStart" inputmode="decimal" placeholder="server tự ghi lúc qua ngày" value="${p.dayStart && p.dayStart.equity != null ? p.dayStart.equity : ""}"></label>
+        </div>
         <div class="row-btns"><button class="btn btn-gold" id="pfSave" type="button">Lưu</button>
           ${/^trailing/.test(p.maxMode || "") ? '<button class="btn btn-ghost btn-small" id="pfPeak" type="button">Tính lại đỉnh</button>' : ""}
           <button class="btn btn-ghost btn-small" id="pfOff" type="button">Không phải tài khoản quỹ (ẩn)</button></div>`;
       $("pfPreset").onchange = (e) => this.propSave(null, { preset: e.target.value });
-      $("pfSave").onclick = (e) => this.propSave(e.currentTarget, { size: num($("pfSize").value), dailyPct: num($("pfDaily").value), maxPct: num($("pfMax").value), basis: $("pfBasis").value, maxMode: $("pfMode").value });
+      $("pfSave").onclick = (e) => this.propSave(e.currentTarget, { size: num($("pfSize").value), dailyPct: num($("pfDaily").value), maxPct: num($("pfMax").value), basis: $("pfBasis").value, maxMode: $("pfMode").value, ...this.propDayStartBody(p) });
       const pk = $("pfPeak");
       if (pk) pk.onclick = (e) => this.propSave(e.currentTarget, { resetPeak: true });
       $("pfOff").onclick = (e) => this.propSave(e.currentTarget, { enabled: false });
+    },
+
+    /** The start-of-day equity typed in the settings, sent only when changed ("" : the server's own again). */
+    propDayStartBody(p) {
+      const raw = $("pfDayStart").value.trim(), was = p.dayStart && p.dayStart.equity != null ? String(p.dayStart.equity) : "";
+      if (raw === was) return {};
+      if (raw === "") return { dayStart: null };
+      const v = num(raw.replace(/\s/g, "").replace(",", "."));
+      return v == null ? {} : { dayStart: v };
     },
 
     /** "Mục tiêu ngày": the server's day target / lock (server 10.5+). */
