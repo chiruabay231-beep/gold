@@ -2230,8 +2230,9 @@ struct CandleChart: View {
         CGRect(x: layout.axisX - 30, y: y - 11, width: 22, height: 22)
     }
 
-    /// The draggable price line nearest to `location`, within a finger's reach.
-    private func hitPriceLine(at location: CGPoint, layout: Layout) -> ChartPriceLine? {
+    /// The draggable price line nearest to `location`, within a finger's reach. `vertical`: the finger moves up or
+    /// down — only then does another order's SL / TP move (a sideways drag next to it scrolls the chart).
+    private func hitPriceLine(at location: CGPoint, layout: Layout, vertical: Bool) -> ChartPriceLine? {
         let s = scale(layout: layout)
         let distance = { (line: ChartPriceLine) in abs(s.y(line.price) - location.y) }
         // The selected order's lines first (entry, SL, TP), a finger's width either side.
@@ -2244,7 +2245,8 @@ struct CandleChart: View {
             return line
         }
         // Any other order's SL / TP moves at once, without tapping its entry first (the order is selected as it
-        // moves); a little closer, so a pan starting near a line still pans.
+        // moves); a little closer, and only up or down, so a pan starting near a line still pans.
+        guard vertical else { return nil }
         return priceLines
             .filter { line in
                 line.draggable && (line.id.hasSuffix("|sl") || line.id.hasSuffix("|tp")) && distance(line) < 20
@@ -2481,7 +2483,9 @@ struct CandleChart: View {
                         dragMode = .mascot
                         mascotDrag = (mascot.id, .zero)
                         onSelectMascot?(mascot.id)
-                    } else if drawingTool == nil, let line = hitPriceLine(at: startLocation, layout: layout) {
+                    } else if drawingTool == nil,
+                              let line = hitPriceLine(at: startLocation, layout: layout,
+                                                      vertical: abs(value.translation.height) >= abs(value.translation.width)) {
                         dragMode = .priceLine
                         draggedLine = (line.id, line.price)
                         lineArmed = false
@@ -2533,7 +2537,9 @@ struct CandleChart: View {
                     guard let line = draggedLine else { return }
                     // Two fingers: a zoom, not a drag.
                     if zoomStartCount != nil { cancelLineDrag(); return }
-                    let moved = abs(location.y - lineStartY)
+                    // The line follows the finger from where it was, not jumping to the finger (grabbed a little
+                    // above or below it).
+                    let moved = abs(value.translation.height)
                     if !lineArmed {
                         guard moved >= 10 else { return }
                         lineArmed = true
@@ -2544,7 +2550,7 @@ struct CandleChart: View {
                         onPriceLineCancel?(line.id)
                         return
                     }
-                    let price = scale(layout: layout).price(atY: location.y)
+                    let price = scale(layout: layout).price(atY: lineStartY + value.translation.height)
                     draggedLine = (line.id, price)
                     onPriceLineDrag?(line.id, price, false)
                 case .create:

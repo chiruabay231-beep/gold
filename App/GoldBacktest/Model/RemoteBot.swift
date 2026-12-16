@@ -367,6 +367,15 @@ struct RemoteBotClient {
         return (r.candles, r.bid, r.ask)
     }
 
+    /// The SMT pair the VPS finds among the MT5 account's own symbols (server 11.2+): silver for gold, S&P 500
+    /// for Nasdaq… under this broker's names (UZO: NACUSD → SPCUSD). nil = the market has none there.
+    func mt5SmtPair(symbol: String) async throws -> String? {
+        struct Response: Decodable { var pair: String? }
+        let data = try await request("/mt5/smtpair?symbol=\(Self.queryValue(symbol))", timeout: 15)
+        let pair = try JSONDecoder().decode(Response.self, from: data).pair?.trimmingCharacters(in: .whitespaces)
+        return (pair?.isEmpty ?? true) ? nil : pair
+    }
+
     /// Bars, quote and the account's own name for the symbol: the server answers for the same market under
     /// the broker's name when the one asked for does not exist (XAUUSD → XAUUSDm at Exness, GOLD…).
     func mt5History(symbol: String, interval: BinanceClient.Interval, count: Int,

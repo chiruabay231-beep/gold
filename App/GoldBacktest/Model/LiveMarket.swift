@@ -150,7 +150,46 @@ final class LiveMarket {
 
     /// Correlated market for SMT on this chart: gold ⇄ silver, Nasdaq / Dow → S&P 500, S&P 500 → Nasdaq,
     /// BTC ⇄ ETH, EUR ⇄ GBP, AUD ⇄ NZD, WTI ⇄ Brent, with the broker's prefix / suffix kept (USTECm → US500m).
-    var defaultComparisonSymbol: String? { Self.smtPair(symbol) }
+    /// On MT5 the VPS picks it among the account's own symbols (server 11.2+), as the web does: the table
+    /// below has the usual names only (UZO calls Nasdaq NACUSD, S&P 500 SPCUSD).
+    var defaultComparisonSymbol: String? {
+        if source == .mt5, !serverPairUnsupported {
+            guard let pair = serverPairs[symbol] else { return nil }
+            return pair.isEmpty ? nil : pair
+        }
+        return Self.smtPair(symbol)
+    }
+
+    /// The VPS is still looking for this MT5 market's pair.
+    var comparisonPairPending: Bool { source == .mt5 && !serverPairUnsupported && serverPairs[symbol] == nil }
+
+    /// Each MT5 symbol's pair as the VPS found it ("" = none).
+    private(set) var serverPairs: [String: String] = [:]
+    /// A server before 11.2: the table below then.
+    private(set) var serverPairUnsupported = false
+
+    func findServerPair() async {
+        let symbol = self.symbol
+        guard source == .mt5, !serverPairUnsupported, serverPairs[symbol] == nil else { return }
+        guard let client = RemoteBotSettings.client() else {
+            serverPairs[symbol] = Self.smtPair(symbol) ?? ""
+            return
+        }
+        for attempt in 0..<3 {
+            do {
+                let pair = try await client.mt5SmtPair(symbol: symbol)
+                serverPairs[symbol] = pair ?? ""
+                return
+            } catch let failure as RemoteBotClient.ServerError where failure.code == 404 {
+                serverPairUnsupported = true
+                return
+            } catch {
+                if Task.isCancelled { return }
+                if attempt == 2 { serverPairs[symbol] = Self.smtPair(symbol) ?? "" }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+    }
 
     static let smtPairs: [String: String] = [
         "XAUUSD": "XAGUSD", "XAGUSD": "XAUUSD", "GOLD": "SILVER", "SILVER": "GOLD",

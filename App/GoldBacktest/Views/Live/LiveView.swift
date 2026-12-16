@@ -254,6 +254,10 @@ struct LiveView: View {
         .task(id: "\(market.symbolKey)|\(market.interval.rawValue)|\(compareTarget ?? "")") {
             market.setComparison(symbol: compareTarget)
         }
+        .task(id: compareMode ? market.symbolKey : "") {
+            // The MT5 market's SMT pair among the account's own symbols, from the VPS.
+            if compareMode { await market.findServerPair() }
+        }
         .sheet(isPresented: $showAutoStopSettings) { AutoStopSettingsView() }
         .alert("Kết quả replay", isPresented: Binding(get: { replaySummary != nil }, set: { if !$0 { replaySummary = nil } })) {
             Button("OK", role: .cancel) {}
@@ -944,6 +948,7 @@ struct LiveView: View {
         // Each market's own pair (gold ⇄ silver, Nasdaq → S&P 500…); the symbol typed in the SMT settings only
         // for markets without one, so it never sticks to every symbol (silver on a Nasdaq chart).
         let custom = killzoneSettings.smtSymbol.trimmingCharacters(in: .whitespaces)
+        if market.comparisonPairPending { return nil }
         return market.defaultComparisonSymbol ?? (custom.isEmpty ? nil : custom)
     }
 
@@ -1056,8 +1061,11 @@ struct LiveView: View {
                 VStack(spacing: 8) {
                     if let error = market.comparisonError {
                         Text(error).foregroundColor(theme.text)
+                    } else if market.comparisonPairPending {
+                        ProgressView()
+                        Text("Đang tìm mã so sánh cho \(Self.displayName(market.symbol))…").foregroundColor(theme.text)
                     } else if market.comparisonSymbol == nil {
-                        Text("Không có mã so sánh cho \(Self.displayName(market.symbol)).\nChọn Binance Futures XAUUSDT hoặc OANDA XAU_USD, hoặc nhập mã trong cài đặt Killzones → SMT.")
+                        Text("Không có mã so sánh cho \(Self.displayName(market.symbol)).\nNhập mã trong cài đặt Killzones → SMT.")
                             .multilineTextAlignment(.center)
                             .foregroundColor(theme.text)
                     } else {
