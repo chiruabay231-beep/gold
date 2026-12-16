@@ -288,7 +288,9 @@ final class LiveMarket {
         } else {
             showCachedBars()
         }
-        warm = source == .mt5 && !(interval.isSeconds && noSecondBars) && recent(buffer.candles, interval) != nil
+        // Not the second bars: a tick after a gap fills it with flat bars (BacktestKit), before the poll could
+        // read the real ones; they are shown at once but read again in full.
+        warm = source == .mt5 && !interval.isSeconds && recent(buffer.candles, interval) != nil
     }
 
     private static func favoriteLabel(_ interval: BinanceClient.Interval) -> String {
